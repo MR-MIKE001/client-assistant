@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import os
 import queue
 import sys
 import threading
@@ -29,12 +30,12 @@ log = logging.getLogger(__name__)
 def serve(stdin: IO[str], stdout: IO[str]) -> int:
     """Worker side."""
     from assistant.brain.llm import LlmIntentSource, ModelUnavailable, llama_generator
-    from assistant.config import app_root, load_allowlist, load_config
+    from assistant.config import load_allowlist, load_config, models_dir, resolve_model_path
 
     config = load_config()
     try:
         generator = llama_generator(
-            config.llm, app_root() / config.llm.model_path, app_root() / "models" / "llama-runtime"
+            config.llm, resolve_model_path(config.llm.model_path), models_dir() / "llama-runtime"
         )
     except ModelUnavailable as exc:
         print(json.dumps({"ready": False, "error": str(exc)}), file=stdout, flush=True)
@@ -170,8 +171,10 @@ def worker_command() -> list[str]:
 
 def main() -> int:
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
-    stdin = open(sys.stdin.fileno(), encoding="utf-8", closefd=False)  # noqa: SIM115
-    stdout = open(sys.stdout.fileno(), "w", encoding="utf-8", closefd=False)  # noqa: SIM115
+    # File descriptors 0 and 1 are the pipes from the app, also in the windowed build where
+    # sys.stdin and sys.stdout may be None.
+    stdin = open(0, encoding="utf-8", closefd=False)  # noqa: SIM115
+    stdout = open(1, "w", encoding="utf-8", closefd=False)  # noqa: SIM115
     # Library output must never mix with the protocol.
-    sys.stdout = sys.stderr
+    sys.stdout = sys.stderr or open(os.devnull, "w")  # noqa: SIM115
     return serve(stdin, stdout)

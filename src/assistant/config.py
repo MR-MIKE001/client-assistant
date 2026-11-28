@@ -56,6 +56,28 @@ def app_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def models_dir() -> Path:
+    """Models are never bundled. Installed: a shared folder all users can read and fill.
+    From source: ``models/`` in the repository. CLIENT_ASSISTANT_MODELS overrides both (testing,
+    or a models folder on another drive). Files are still checked against the manifest."""
+    override = os.environ.get("CLIENT_ASSISTANT_MODELS")
+    if override:
+        return Path(override)
+    if getattr(sys, "frozen", False):
+        return Path(expand_env("%PROGRAMDATA%")) / "ClientAssistant" / "models"
+    return app_root() / "models"
+
+
+def resolve_model_path(value: str) -> Path:
+    """'models/x' in config means x inside models_dir(). Absolute paths are kept."""
+    path = Path(value)
+    if path.is_absolute():
+        return path
+    if path.parts and path.parts[0] == "models":
+        return models_dir().joinpath(*path.parts[1:])
+    return app_root() / path
+
+
 def config_dir() -> Path:
     return app_root() / "config"
 

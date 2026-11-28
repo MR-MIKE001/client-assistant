@@ -16,7 +16,15 @@ from assistant.app import Assistant, ConfigStore, Speaker
 from assistant.audio.hotkey import HotkeyError, Hotkeys
 from assistant.brain.quick import IntentSource, RuleIntentSource
 from assistant.brain.schemas import Intent
-from assistant.config import Allowlist, Messages, app_root, config_dir, data_dir, load_allowlist
+from assistant.config import (
+    Allowlist,
+    Messages,
+    config_dir,
+    data_dir,
+    load_allowlist,
+    models_dir,
+    resolve_model_path,
+)
 from assistant.platform_adapter import Platform, get_platform
 from assistant.profile import load_profile
 from assistant.safety.audit import AuditLog
@@ -69,17 +77,46 @@ class Runtime:
     intents: LoadingIntentSource | None = None
     notices: list[str] = field(default_factory=list)
     worker: Any = None
+    speaker_factory: Any = None
 
     def start(self, *, with_audio: bool = True) -> None:
+        from assistant.models import missing
+
         assistant = self.assistant
         assistant.start_worker()
         if with_audio:
-            self._start_voice()
             self._start_hotkeys()
         assistant.greet()
+        if missing(self.models):
+            assistant.announce(assistant.messages.get("first_run_download"))
+            threading.Thread(
+                target=self._download_then_start, args=(with_audio,), daemon=True
+            ).start()
+            return
+        self._start_models(with_audio)
+
+    def _start_models(self, with_audio: bool) -> None:
+        if with_audio:
+            self._start_voice()
         for notice in self.notices:
-            assistant.announce(notice)
+            self.assistant.announce(notice)
         threading.Thread(target=self._load_model, name="model-loader", daemon=True).start()
+
+    def _download_then_start(self, with_audio: bool) -> None:
+        from assistant.models import fetch_all
+
+        try:
+            fetch_all(self.models)
+        except Exception as exc:
+            log.exception("model download failed")
+            self.assistant.audit.write(event="model_download", result="failed", error=str(exc))
+            self.assistant.announce(self.assistant.messages.get("download_failed"))
+            return
+        self.assistant.audit.write(event="model_download", result="ok")
+        self.assistant.announce(self.assistant.messages.get("download_done"))
+        if self.speaker_factory is not None:
+            self.assistant.speaker = self.speaker_factory()
+        self._start_models(with_audio)
 
     def _load_model(self) -> None:
         """Start the model worker process and wait for it to load and warm up."""
@@ -128,7 +165,7 @@ class Runtime:
         wake = None
         if config.activation.wake_enabled:
             try:
-                wake = WakeDetector(app_root() / config.activation.wake_model)
+                wake = WakeDetector(resolve_model_path(config.activation.wake_model))
             except WakeUnavailable as exc:
                 log.info("wake phrase off: %s", exc)
                 hotkey = config.activation.hotkey.replace("+", " ")
@@ -182,15 +219,20 @@ def build_runtime(
     allowlist = load_allowlist(directory)
     platform = get_platform()
     messages = Messages.load(config.app.language, directory)
-    models = app_root() / "models"
+    models = models_dir()
     notices: list[str] = []
+    speaker_factory = None
     if speaker is None and with_speech:
         from assistant.audio.tts import PiperSpeaker, SpeechUnavailable, helper_command
 
-        try:
-            speaker = PiperSpeaker(platform, helper_command(models / "piper"))
-        except SpeechUnavailable as exc:
-            log.error("speech output unavailable: %s", exc)
+        def speaker_factory() -> Speaker | None:
+            try:
+                return PiperSpeaker(platform, helper_command(models / "piper"))
+            except SpeechUnavailable as exc:
+                log.error("speech output unavailable: %s", exc)
+                return None
+
+        speaker = speaker_factory()
     intents = LoadingIntentSource(RuleIntentSource(allowlist))
     assistant = Assistant(
         store=store,
@@ -202,4 +244,6 @@ def build_runtime(
         intents=intents,
         speaker=speaker,
     )
-    return Runtime(assistant, allowlist, platform, models, intents=intents, notices=notices)
+    runtime = Runtime(assistant, allowlist, platform, models, intents=intents, notices=notices)
+    runtime.speaker_factory = speaker_factory
+    return runtime

@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts import fetch_models
 
+from assistant import models as fetch_models
 from assistant.brain.llm import LlmIntentSource
 from assistant.brain.prompts import build_prompt, build_system_prompt
 from assistant.config import Allowlist

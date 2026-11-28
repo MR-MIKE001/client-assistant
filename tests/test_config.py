@@ -141,4 +141,9 @@ def test_forbidden_calls_are_absent() -> None:
                         assert ast.unparse(keyword.value) == "False", file
         if file.name != "platform_adapter.py":
             assert not re.search(r"\b(subprocess|startfile|webbrowser|winreg)\b", text), file
-            assert not re.search(r"\b(rmtree|unlink|os\.remove|rmdir)\b", text), file
+            deletes = re.findall(r"\b(rmtree|unlink|os\.remove|rmdir)\b", text)
+            # The model downloader may delete only its own failed ".part" download.
+            if file.name == "models.py":
+                assert deletes == ["unlink"] and "part.unlink(missing_ok=True)" in text
+            else:
+                assert not deletes, file

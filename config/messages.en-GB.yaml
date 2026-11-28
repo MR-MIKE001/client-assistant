@@ -75,6 +75,10 @@ speech_input_missing: "My speech recognition model is missing. You can still typ
 wake_missing: "The wake phrase is not available. Press {hotkey} to talk to me."
 hotkey_missing: "I could not set up the keyboard shortcut."
 loading: "Starting up. Please wait."
+first_run_download: "This is the first start. I am downloading my voice and language files. This can take a long time. You can type to me while you wait."
+download_done: "The download is finished. I can hear you now."
+download_failed: "The download did not finish. I will try again next time I start. You can still type to me."
+consent_missing: "Client Assistant was not installed with the consent step, so it will not start. Please run the installer again."
 
 # Window and tray
 app_title: "Client Assistant"
