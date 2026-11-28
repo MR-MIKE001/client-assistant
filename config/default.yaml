@@ -8,6 +8,10 @@ activation:
   stop_hotkey: "ctrl+alt+s"
   wake_enabled: true
   hotkey_enabled: true
+  # No wake model is shipped (see docs/DEPENDENCIES.md). Put a licensed model for the phrase here,
+  # with melspectrogram.onnx and embedding_model.onnx in the same folder.
+  wake_model: "models/wake/hey_assistant.onnx"
+  listening_tone: true
 speech_input:
   model: "base"             # faster-whisper size: "base" for low-end machines, "small" for better accuracy
   device: "cpu"

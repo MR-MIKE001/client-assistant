@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
-import yaml
 from pydantic import BaseModel, Field
 
 from assistant.brain.grammar import MAX_GRAMMAR_STRING, build_grammar
-from assistant.brain.schemas import KNOWN_ACTIONS, parse_intent
+from assistant.brain.schemas import KNOWN_ACTIONS
 
 REPO = Path(__file__).resolve().parents[1]
 RUNTIME = REPO / "models" / "llama-runtime"
@@ -52,16 +54,32 @@ def test_unbounded_strings_are_refused() -> None:
         build_grammar((Bad,))
 
 
+def run_isolated(code: str) -> str:
+    """llama.cpp must not load in the test process: its OpenMP clashes with Whisper's."""
+    env = {**os.environ, "PYTHONPATH": str(REPO / "src")}
+    done = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=900
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    return done.stdout
+
+
 @pytest.mark.model
 def test_llama_cpp_accepts_the_grammar() -> None:
     if not (RUNTIME / "llama.dll").is_file():
         pytest.skip("llama.cpp runtime not downloaded")
-    from assistant.brain.llm import use_runtime
-
-    use_runtime(RUNTIME)
-    from llama_cpp import LlamaGrammar
-
-    assert LlamaGrammar.from_string(build_grammar(), verbose=False) is not None
+    code = "; ".join(
+        [
+            "from pathlib import Path",
+            "from assistant.brain.llm import use_runtime",
+            "from assistant.brain.grammar import build_grammar",
+            f"use_runtime(Path({str(RUNTIME)!r}))",
+            "from llama_cpp import LlamaGrammar",
+            "assert LlamaGrammar.from_string(build_grammar(), verbose=False) is not None",
+            "print('ok')",
+        ]
+    )
+    assert run_isolated(code).strip().endswith("ok")
 
 
 @pytest.mark.model
@@ -70,20 +88,10 @@ def test_fixture_accuracy_is_at_least_85_percent() -> None:
     """Phase 2 acceptance. Runs the real model: about three minutes on a 2-core laptop."""
     if not MODEL.is_file() or not (RUNTIME / "llama.dll").is_file():
         pytest.skip("model or runtime not downloaded")
-    from assistant.brain.llm import LlmIntentSource, llama_generator
-    from assistant.config import load_allowlist, load_config
-
-    config = load_config(REPO / "config")
-    source = LlmIntentSource(
-        llama_generator(config.llm, MODEL, RUNTIME), load_allowlist(REPO / "config"), 60
+    script = str(REPO / "scripts" / "evaluate_llm.py")
+    output = run_isolated(
+        f"import runpy, sys; sys.argv = ['x']; runpy.run_path({script!r}, run_name='__main__')"
     )
-    cases = yaml.safe_load((REPO / "tests/fixtures/requests.yaml").read_text(encoding="utf-8"))
-    assert len(cases) == 40
-    passed = 0
-    for case in cases:
-        intent = parse_intent(source.raw(case["say"]) or "").model_dump()
-        passed += all(
-            str(intent.get(k, "")).strip("/ ").casefold() == str(v).strip("/ ").casefold()
-            for k, v in case["expect"].items()
-        )
-    assert passed / len(cases) >= 0.85, f"{passed}/40"
+    found = re.search(r"^(\d+)/40 = ", output, re.M)
+    assert found is not None, output
+    assert int(found.group(1)) / 40 >= 0.85, output

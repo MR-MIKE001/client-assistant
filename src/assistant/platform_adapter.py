@@ -20,6 +20,7 @@ class Platform(Protocol):
     def launch(self, executable: Path) -> None: ...
     def open_text_file(self, path: Path) -> None: ...
     def set_start_with_login(self, enabled: bool, command: str) -> None: ...
+    def spawn_pipe(self, command: list[str]) -> subprocess.Popen[bytes]: ...
 
 
 class WindowsPlatform:
@@ -49,6 +50,19 @@ class WindowsPlatform:
     def open_text_file(self, path: Path) -> None:
         notepad = self._windows_dir() / "System32" / "notepad.exe"
         subprocess.Popen([str(notepad), str(path)], shell=False, close_fds=True)  # noqa: S603
+
+    def spawn_pipe(self, command: list[str]) -> subprocess.Popen[bytes]:
+        """Start a helper program (a fixed path, never model text) with piped input and output."""
+        if not Path(command[0]).is_absolute():
+            raise ValueError("helper path must be absolute")
+        return subprocess.Popen(  # noqa: S603
+            command,
+            shell=False,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
 
     def set_start_with_login(self, enabled: bool, command: str) -> None:
         import winreg

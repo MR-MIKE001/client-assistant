@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -51,3 +52,15 @@ def test_handler_crash_is_spoken_and_logged(make_assistant: Any, speaker: Any) -
     entry = assistant.audit.entries()[-1]
     assert (entry["result"], entry["error"]) == ("error", "RuntimeError: boom")
     assert assistant.handle("status").startswith("Ada, I can open")
+
+
+def test_open_app_launches_only_the_fixed_path(assistant: Assistant, platform: Any) -> None:
+    assert assistant.handle("open notepad") == "Done. Notepad is open."
+    assert platform.calls == [("launch", str(Path("C:/Windows/System32/notepad.exe")))]
+
+
+def test_missing_app_is_reported(make_assistant: Any, allowlist: Allowlist, platform: Any) -> None:
+    apps = ({"name": "ghost", "executable": "C:/Nowhere/ghost.exe"},)
+    assistant = make_assistant(allowlist=allowlist.model_validate({"apps": apps}))
+    assert assistant.handle("open ghost") == "Ghost is not installed on this computer."
+    assert platform.calls == []

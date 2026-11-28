@@ -12,7 +12,7 @@ from assistant.app import Assistant
 ALL_INTENTS = {
     "open Documents": "Done. Documents is open.",
     "go to gov.ng": "Done. gov.ng is open in your browser.",
-    "open notepad": "",
+    "open notepad": "Done. Notepad is open.",
     "status": "Ada, I can open folders in Documents, Downloads, Desktop.",
     "repeat that": "I have not said anything yet.",
     "what time is it?": "It is 3:05 PM.",

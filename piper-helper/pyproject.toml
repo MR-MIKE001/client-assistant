@@ -1,0 +1,13 @@
+[project]
+name = "piper-helper"
+version = "0.1.0"
+description = "Separate speech helper process for Client Assistant"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.11,<3.13"
+dependencies = ["piper-tts==1.8.0"]
+
+[dependency-groups]
+build = ["pyinstaller==6.22.3"]
+
+[tool.uv]
+package = false

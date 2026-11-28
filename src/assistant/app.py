@@ -182,6 +182,14 @@ class Assistant:
             except Exception:
                 log.exception("speech output failed")
 
+    @property
+    def is_speaking(self) -> bool:
+        return self._speak_lock.locked()
+
+    def announce(self, text: str) -> None:
+        """Speak a notice from any thread without changing state."""
+        self._say_async(text)
+
     def _say_async(self, text: str) -> None:
         thread = threading.Thread(target=self.say, args=(text,), daemon=True)
         self._announcements = [t for t in self._announcements if t.is_alive()] + [thread]

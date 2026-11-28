@@ -12,6 +12,9 @@ dependencies = [
     "sounddevice==0.5.6",
     "keyboard==0.13.5",
     "openwakeword==0.6.0",
+    "pystray==0.19.5",
+    "pillow>=11",
+    "wxpython==4.3.2",
 ]
 
 [project.scripts]
@@ -70,5 +73,5 @@ explicit = true
 llama-cpp-python = { index = "llama-cpp-cpu" }
 
 [[tool.mypy.overrides]]
-module = ["llama_cpp.*"]
+module = ["llama_cpp.*", "keyboard.*", "sounddevice.*", "faster_whisper.*", "openwakeword.*", "pystray.*", "wx.*"]
 ignore_missing_imports = true

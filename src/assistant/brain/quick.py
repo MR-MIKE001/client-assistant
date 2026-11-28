@@ -96,6 +96,25 @@ class RuleIntentSource:
         except ValueError:  # a field was too long for its schema
             return UNKNOWN
 
+    def parse_exact(self, text: str) -> Intent | None:
+        """An intent only when the request plainly names an approved app, root or site."""
+        try:
+            intent = control_intent(text) or self._parse(text.strip().rstrip(".!?"))
+        except ValueError:
+            return None
+        if isinstance(intent, OpenApp):
+            names = {app.name.casefold() for app in self._allow.apps}
+            return intent if intent.name.casefold() in names else None
+        if isinstance(intent, OpenFolder):
+            roots = {root.name.casefold() for root in self._allow.folder_roots}
+            plain = re.match(
+                r"^(?:please )?open (?:my |the )?(\w+)(?: folder)?$", text.strip(" .!?"), re.I
+            )
+            return intent if plain and plain.group(1).casefold() in roots else None
+        if isinstance(intent, Reserved | OpenUrl):
+            return None
+        return intent if intent.action != "unknown" else None
+
     def _parse(self, text: str) -> Intent:
         lowered = text.lower()
         for pattern, action in _RESERVED_WORDS:

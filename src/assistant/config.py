@@ -80,6 +80,8 @@ class ActivationSection(_Frozen):
     stop_hotkey: str = "ctrl+alt+s"
     wake_enabled: bool = True
     hotkey_enabled: bool = True
+    wake_model: str = "models/wake/hey_assistant.onnx"
+    listening_tone: bool = True
 
 
 class SpeechInputSection(_Frozen):

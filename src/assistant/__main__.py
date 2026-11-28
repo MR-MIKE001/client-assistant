@@ -1,56 +1,55 @@
-"""Entry point. Phase 1: a text console."""
+"""Entry point.
+
+client-assistant            the window and tray (Phase 5)
+client-assistant --console  a text console, with voice and hotkeys
+client-assistant --console --no-audio   text only
+"""
 
 from __future__ import annotations
 
-import logging
+import argparse
 import sys
 
-from assistant.app import Assistant, ConfigStore
-from assistant.brain.quick import RuleIntentSource
-from assistant.config import Messages, config_dir, data_dir, load_allowlist
-from assistant.platform_adapter import get_platform
-from assistant.profile import load_profile
-from assistant.safety.audit import AuditLog
-from assistant.safety.policy import Policy
+from assistant.runtime import Runtime, build_runtime
 
 
-def build_assistant() -> Assistant:
-    profile = load_profile()
-    store = ConfigStore(config_dir(), data_dir() / "settings.yaml", profile)
-    config = store.get()
-    logging.basicConfig(level=config.app.log_level)
-    allowlist = load_allowlist()
-    return Assistant(
-        store=store,
-        messages=Messages.load(config.app.language),
-        profile=profile,
-        policy=Policy(allowlist, config.confirm.require_for),
-        platform=get_platform(),
-        audit=AuditLog(config.audit.path, config.audit.keep_days),
-        intents=RuleIntentSource(allowlist),
-    )
+def run_console(runtime: Runtime, with_audio: bool) -> None:
+    assistant = runtime.assistant
 
-
-def run_console(assistant: Assistant) -> None:
     def show(role: str, text: str) -> None:
         if role == "assistant":
             print(text, flush=True)
 
     assistant.on_message(show)
-    assistant.start_worker()
-    assistant.greet()
+    runtime.start(with_audio=with_audio)
     print(assistant.messages.get("console_intro"), flush=True)
-    for line in sys.stdin:
-        if line.strip().lower() in ("quit", "exit"):
-            break
-        assistant.submit(line, "typed")
-    assistant.wait_idle()
-    assistant.shutdown()
+    try:
+        for line in sys.stdin:
+            if line.strip().lower() in ("quit", "exit"):
+                break
+            assistant.submit(line, "typed")
+            assistant.wait_idle()
+    except KeyboardInterrupt:
+        pass
+    runtime.close()
 
 
-def main() -> int:
-    run_console(build_assistant())
-    return 0
+def main(argv: list[str] | None = None) -> int:
+    if (argv if argv is not None else sys.argv[1:])[:1] == ["--llm-worker"]:
+        from assistant.brain import worker
+
+        return worker.main()
+    parser = argparse.ArgumentParser(prog="client-assistant")
+    parser.add_argument("--console", action="store_true", help="use a text console, not a window")
+    parser.add_argument("--no-audio", action="store_true", help="no microphone, speech or hotkeys")
+    args = parser.parse_args(argv)
+    runtime = build_runtime(with_speech=not args.no_audio)
+    if args.console:
+        run_console(runtime, with_audio=not args.no_audio)
+        return 0
+    from assistant.ui.window import run_window  # type: ignore[import-untyped,unused-ignore]
+
+    return int(run_window(runtime))
 
 
 if __name__ == "__main__":
