@@ -1,0 +1,25 @@
+# The list of folders, websites and apps the assistant may use.
+# It is read once at start-up and is read-only at runtime. It cannot be changed by voice.
+folder_roots:
+  - name: Documents
+    path: "%USERPROFILE%/Documents"
+  - name: Downloads
+    path: "%USERPROFILE%/Downloads"
+  - name: Desktop
+    path: "%USERPROFILE%/Desktop"
+websites:
+  enabled: true              # false means no website can be opened at all
+  allowed_schemes: [https]
+  # "example.com" allows exactly that host.
+  # "*.example.com" allows every subdomain of it, but not example.com itself.
+  allowed_domains:
+    - gov.ng
+    - "*.gov.ng"
+    # - bankname.example     # replace with the real bank domain per client
+apps:
+  # Executable paths must be absolute, so that nothing else on PATH can take their place.
+  - name: notepad
+    executable: "C:/Windows/System32/notepad.exe"
+  - name: calculator
+    executable: "C:/Windows/System32/calc.exe"
+risky_actions: [delete_path, move_path, overwrite_path, install_app, change_setting]

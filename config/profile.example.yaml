@@ -1,0 +1,4 @@
+client_name: "Ada"
+greeting: "Good morning, {client_name}. How can I help?"
+preferred_speech_rate: 1.0
+language: en-GB

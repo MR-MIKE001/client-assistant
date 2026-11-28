@@ -1,0 +1,105 @@
+# Every sentence the assistant speaks or shows. Wording can be changed here without code edits.
+# Keep the {placeholders} exactly as they are.
+
+# Policy (brief section 10.1)
+deny_unknown_action: "I cannot do that."
+deny_reserved: "I cannot do that yet. Deleting and changing files will come later."
+deny_folder: "That folder is not on your approved list."
+deny_url: "That website is not on your approved list."
+deny_app: "I cannot open that app."
+deny_rate_limit: "Please wait a moment."
+
+# Results
+folder_opened: "Done. {name} is open."
+folder_missing: "I could not find a folder called {name}."
+url_opened: "Done. {name} is open in your browser."
+app_opened: "Done. {name} is open."
+app_not_ready: "Opening apps is not ready yet."
+not_understood: "Sorry, I did not understand. Could you say that again?"
+nothing_heard: "I did not hear anything."
+nothing_to_repeat: "I have not said anything yet."
+handler_error: "Sorry, something went wrong and I could not finish that. I am still running."
+empty_answer: "Sorry, I do not have an answer for that."
+time_is: "It is {time}."
+date_is: "Today is {date}."
+status: >-
+  {client_name}, I can open folders in {roots}. I can open these apps: {apps}.
+  I can open these websites: {sites}. You can also say repeat that, speak slower, speak faster,
+  louder, quieter, pause, or stop.
+none_listed: "none"
+and_subdomains: "sites ending in {name}"
+
+# Speech settings
+rate_slower: "I will speak slower."
+rate_faster: "I will speak faster."
+rate_slowest: "This is the slowest I can speak."
+rate_fastest: "This is the fastest I can speak."
+volume_up: "I will speak louder."
+volume_down: "I will speak more quietly."
+volume_highest: "This is the loudest I can speak."
+volume_lowest: "This is the quietest I can speak."
+
+# Confirmation
+confirm_prompt: "{client_name}, you asked me to {action}. {consequence} Say yes to continue, or no to cancel."
+confirm_heard: "{client_name}, I think you asked me to {action}. Say yes to continue, or no to cancel."
+confirm_pending: "Please answer the question first."
+confirm_cancelled: "Cancelled. Nothing was changed."
+confirm_timeout: "I did not hear an answer, so I cancelled. Nothing was changed."
+consequence_default: "This is marked as a sensitive action."
+describe_open_folder: "open the folder {name}"
+describe_open_url: "open the website {name}"
+describe_open_app: "open the app {name}"
+describe_other: "do this: {name}"
+
+# States: every state has a text label, never colour alone
+state_idle: "Ready"
+state_listening: "Listening"
+state_thinking: "Thinking"
+state_confirming: "Waiting for yes or no"
+state_acting: "Working"
+state_speaking: "Speaking"
+state_paused: "Paused, not listening"
+state_stopped: "Stopped, not listening"
+
+paused: "Paused. I am not listening. Press {hotkey} to resume."
+resumed: "I am ready again."
+stopped: "Stopped. I am not listening. Press {hotkey} to start again."
+started: "I have started again."
+still_stopped: "I am stopped. Press {hotkey} or choose Start."
+still_paused: "I am paused. Press {hotkey} or choose Resume."
+
+# Start-up problems
+model_missing: "My language model is missing, so I can only understand simple commands."
+microphone_missing: "I cannot use the microphone. You can still type to me."
+speech_input_missing: "My speech recognition model is missing. You can still type to me."
+wake_missing: "The wake phrase is not available. Press {hotkey} to talk to me."
+hotkey_missing: "I could not set up the keyboard shortcut."
+loading: "Starting up. Please wait."
+
+# Window and tray
+app_title: "Client Assistant"
+label_status: "Status"
+label_input: "Type a request"
+label_send: "Send"
+label_speak: "Speak"
+label_conversation: "Conversation"
+label_settings: "Settings"
+label_stop: "Stop"
+label_start: "Start"
+label_pause: "Pause"
+label_resume: "Resume"
+label_open_log: "Open log"
+label_quit: "Quit"
+label_show_window: "Open window"
+label_yes: "Yes"
+label_no: "No"
+label_large_text: "Large text"
+label_high_contrast: "High contrast"
+label_rate: "Speech rate, percent"
+label_volume: "Speech volume, percent"
+label_wake: "Listen for the wake phrase"
+label_login: "Start when I sign in"
+said_you: "You: {text}"
+said_assistant: "Assistant: {text}"
+tray_tooltip: "{title} {version}: {state}"
+console_intro: "Type a request and press Enter. Type quit to leave."

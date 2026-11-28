@@ -1,0 +1,36 @@
+app:
+  language: en-GB
+  start_with_login: false
+  log_level: INFO
+activation:
+  wake_phrase: "hey assistant"
+  hotkey: "ctrl+alt+space"
+  stop_hotkey: "ctrl+alt+s"
+  wake_enabled: true
+  hotkey_enabled: true
+speech_input:
+  model: "small"            # faster-whisper size; "base" on low-end machines
+  device: "cpu"
+  compute_type: "int8"
+  silence_timeout_s: 1.2
+  max_utterance_s: 15
+speech_output:
+  voice: "en_GB-alba-medium"
+  rate: 1.0
+  volume: 0.9
+llm:
+  model_path: "models/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+  n_ctx: 2048
+  n_threads: 4
+  max_tokens: 160
+  temperature: 0.1
+  timeout_s: 8
+confirm:
+  timeout_s: 15
+  require_for: ["delete_path", "move_path", "overwrite_path", "install_app", "change_setting"]
+audit:
+  path: "%LOCALAPPDATA%/ClientAssistant/audit.jsonl"
+  keep_days: 90
+ui:
+  large_text: false
+  high_contrast: false
