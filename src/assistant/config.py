@@ -83,7 +83,7 @@ class ActivationSection(_Frozen):
 
 
 class SpeechInputSection(_Frozen):
-    model: str = "small"
+    model: str = "base"
     device: str = "cpu"
     compute_type: str = "int8"
     silence_timeout_s: float = Field(default=1.2, gt=0, le=10)
@@ -99,7 +99,12 @@ class SpeechOutputSection(_Frozen):
 class LlmSection(_Frozen):
     model_path: str = "models/qwen2.5-1.5b-instruct-q4_k_m.gguf"
     n_ctx: int = Field(default=2048, ge=512)
-    n_threads: int = Field(default=4, ge=1)
+    n_threads: int = Field(default=0, ge=0)
+
+    def threads(self) -> int:
+        """0 means one thread per physical core, estimated as half the logical processors."""
+        return self.n_threads or max(1, (os.cpu_count() or 2) // 2)
+
     max_tokens: int = Field(default=160, ge=16)
     temperature: float = Field(default=0.1, ge=0, le=2)
     timeout_s: float = Field(default=8, gt=0)

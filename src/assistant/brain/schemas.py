@@ -16,29 +16,29 @@ RESERVED_ACTIONS: frozenset[str] = frozenset(get_args(ReservedAction))
 class _Intent(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    # Kept from brief section 9.2. The model is not asked for it: handlers produce the reply, so
+    # the model can never announce a success that did not happen.
+    reply: str = Field(default="", max_length=300, json_schema_extra={"model_output": False})
+
 
 class OpenFolder(_Intent):
     action: Literal["open_folder"]
     root: str = Field(min_length=1, max_length=64)
     subpath: str = Field(default="", max_length=256)
-    reply: str = Field(default="", max_length=300)
 
 
 class OpenUrl(_Intent):
     action: Literal["open_url"]
     url: str = Field(max_length=2048)
-    reply: str = Field(default="", max_length=300)
 
 
 class OpenApp(_Intent):
     action: Literal["open_app"]
     name: str = Field(max_length=64)
-    reply: str = Field(default="", max_length=300)
 
 
 class Simple(_Intent):
     action: Literal["status", "repeat_last", "stop", "pause", "unknown"]
-    reply: str = Field(default="", max_length=300)
 
 
 class AdjustSpeech(_Intent):
@@ -46,20 +46,17 @@ class AdjustSpeech(_Intent):
 
     action: Literal["adjust_speech"]
     change: Literal["slower", "faster", "louder", "quieter"]
-    reply: str = Field(default="", max_length=300)
 
 
 class Answer(_Intent):
     action: Literal["answer"]
     text: str = Field(max_length=300)
-    reply: str = Field(default="", max_length=300)
 
 
 class Reserved(_Intent):
     """Recognised so they can be refused clearly. No handler exists for any of them."""
 
     action: ReservedAction
-    reply: str = Field(default="", max_length=300)
 
 
 Intent = OpenFolder | OpenUrl | OpenApp | Simple | AdjustSpeech | Answer | Reserved

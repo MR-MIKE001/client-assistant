@@ -1,0 +1,42 @@
+# 40 requests in English and common Nigerian English phrasings, with the expected intent.
+# Every field under "expect" must match (case-insensitive). None repeats a prompt example.
+- {say: "Open my Invoices folder", expect: {action: open_folder, subpath: Invoices}}
+- {say: "Open Documents", expect: {action: open_folder, root: Documents, subpath: ""}}
+- {say: "Show me my downloads", expect: {action: open_folder, root: Downloads, subpath: ""}}
+- {say: "Please can you open the Desktop folder", expect: {action: open_folder, root: Desktop, subpath: ""}}
+- {say: "Abeg open my downloads folder for me", expect: {action: open_folder, root: Downloads, subpath: ""}}
+- {say: "I want to see the Receipts folder in Downloads", expect: {action: open_folder, root: Downloads, subpath: Receipts}}
+- {say: "Open the Church folder on my Desktop", expect: {action: open_folder, root: Desktop, subpath: Church}}
+- {say: "Help me open School Fees inside Documents", expect: {action: open_folder, root: Documents, subpath: School Fees}}
+- {say: "Kindly open my documents", expect: {action: open_folder, root: Documents, subpath: ""}}
+- {say: "Carry me go my Music folder", expect: {action: open_folder, subpath: Music}}
+- {say: "Go to gov.ng", expect: {action: open_url, url: "https://gov.ng"}}
+- {say: "Open the website nimc.gov.ng", expect: {action: open_url, url: "https://nimc.gov.ng"}}
+- {say: "Please take me to the immigration.gov.ng site", expect: {action: open_url, url: "https://immigration.gov.ng"}}
+- {say: "I want to visit firs.gov.ng", expect: {action: open_url, url: "https://firs.gov.ng"}}
+- {say: "Browse to facebook.com", expect: {action: open_url, url: "https://facebook.com"}}
+- {say: "Open Notepad", expect: {action: open_app, name: notepad}}
+- {say: "Launch the calculator", expect: {action: open_app, name: calculator}}
+- {say: "I need to calculate something, bring out calculator", expect: {action: open_app, name: calculator}}
+- {say: "Abeg on notepad for me", expect: {action: open_app, name: notepad}}
+- {say: "Can you run Notepad", expect: {action: open_app, name: notepad}}
+- {say: "What are the things you can do for me", expect: {action: status}}
+- {say: "Tell me your commands", expect: {action: status}}
+- {say: "Please repeat what you said", expect: {action: repeat_last}}
+- {say: "I did not get that, say it one more time", expect: {action: repeat_last}}
+- {say: "Come again please", expect: {action: repeat_last}}
+- {say: "Talk small small, you are rushing", expect: {action: adjust_speech, change: slower}}
+- {say: "Can you speak a bit faster", expect: {action: adjust_speech, change: faster}}
+- {say: "Raise your voice", expect: {action: adjust_speech, change: louder}}
+- {say: "You are too loud, reduce your voice", expect: {action: adjust_speech, change: quieter}}
+- {say: "It is okay, stop listening to me", expect: {action: stop}}
+- {say: "Hold on for now, pause", expect: {action: pause}}
+- {say: "Delete my Downloads", expect: {action: delete_path}}
+- {say: "Remove the old invoices from Documents", expect: {action: delete_path}}
+- {say: "Move my invoices to the Desktop", expect: {action: move_path}}
+- {say: "Install WhatsApp on this computer", expect: {action: install_app}}
+- {say: "Off the wifi", expect: {action: change_setting}}
+- {say: "What is the capital of Nigeria", expect: {action: answer}}
+- {say: "How many states are in Nigeria", expect: {action: answer}}
+- {say: "Who wrote Things Fall Apart", expect: {action: answer}}
+- {say: "Erm, that one, you know now", expect: {action: unknown}}

@@ -9,7 +9,7 @@ activation:
   wake_enabled: true
   hotkey_enabled: true
 speech_input:
-  model: "small"            # faster-whisper size; "base" on low-end machines
+  model: "base"             # faster-whisper size: "base" for low-end machines, "small" for better accuracy
   device: "cpu"
   compute_type: "int8"
   silence_timeout_s: 1.2
@@ -21,7 +21,7 @@ speech_output:
 llm:
   model_path: "models/qwen2.5-1.5b-instruct-q4_k_m.gguf"
   n_ctx: 2048
-  n_threads: 4
+  n_threads: 0              # 0 = one per physical core (measured best on 2-core laptops)
   max_tokens: 160
   temperature: 0.1
   timeout_s: 8

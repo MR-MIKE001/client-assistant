@@ -7,6 +7,11 @@ requires-python = ">=3.11,<3.13"
 dependencies = [
     "pydantic>=2.9",
     "pyyaml>=6.0",
+    "llama-cpp-python==0.3.38",
+    "faster-whisper==1.2.1",
+    "sounddevice==0.5.6",
+    "keyboard==0.13.5",
+    "openwakeword==0.6.0",
 ]
 
 [project.scripts]
@@ -30,6 +35,7 @@ packages = ["src/assistant"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-ra"
 markers = [
     "model: needs a downloaded model file; skipped when it is absent",
@@ -47,8 +53,22 @@ ignore = ["S101"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S"]
+"src/assistant/brain/prompts.py" = ["E501"]  # one example per line reads best
 
 [tool.mypy]
 python_version = "3.11"
 files = ["src", "scripts"]
 strict = true
+
+# PyPI has no Windows wheel for llama-cpp-python; the project publishes CPU wheels here.
+[[tool.uv.index]]
+name = "llama-cpp-cpu"
+url = "https://abetlen.github.io/llama-cpp-python/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+llama-cpp-python = { index = "llama-cpp-cpu" }
+
+[[tool.mypy.overrides]]
+module = ["llama_cpp.*"]
+ignore_missing_imports = true

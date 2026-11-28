@@ -1,0 +1,175 @@
+{
+  "files": [
+    {
+      "group": "llm",
+      "repo": "github.com/ggml-org/llama.cpp",
+      "revision": "b12651",
+      "file": "llama-b12651-bin-win-cpu-x64.zip",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12651/llama-b12651-bin-win-cpu-x64.zip",
+      "dest": "downloads/llama-b12651-bin-win-cpu-x64.zip",
+      "size": 25096571,
+      "sha256": "b2d794fa7587aba29f654d717ff9b73e31caeabf50a7766692903008bbe0855d",
+      "extract_to": "llama-runtime",
+      "extract": [
+        "ggml.dll",
+        "ggml-base.dll",
+        "ggml-cpu-*.dll",
+        "libomp.dll",
+        "llama.dll",
+        "llama-common.dll",
+        "mtmd.dll",
+        "LICENSE*"
+      ]
+    },
+    {
+      "group": "llm",
+      "repo": "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+      "revision": "91cad51170dc346986eccefdc2dd33a9da36ead9",
+      "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+      "dest": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+      "size": 1117320736,
+      "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
+    },
+    {
+      "group": "llm-small",
+      "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+      "revision": "9217f5db79a29953eb74d5343926648285ec7e67",
+      "file": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "dest": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "size": 491400032,
+      "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
+    },
+    {
+      "group": "stt",
+      "repo": "Systran/faster-whisper-base",
+      "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+      "file": "config.json",
+      "dest": "faster-whisper-base/config.json",
+      "size": 2309,
+      "sha256": "56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a"
+    },
+    {
+      "group": "stt",
+      "repo": "Systran/faster-whisper-base",
+      "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+      "file": "model.bin",
+      "dest": "faster-whisper-base/model.bin",
+      "size": 145217532,
+      "sha256": "d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9"
+    },
+    {
+      "group": "stt",
+      "repo": "Systran/faster-whisper-base",
+      "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+      "file": "tokenizer.json",
+      "dest": "faster-whisper-base/tokenizer.json",
+      "size": 2203239,
+      "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"
+    },
+    {
+      "group": "stt",
+      "repo": "Systran/faster-whisper-base",
+      "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+      "file": "vocabulary.txt",
+      "dest": "faster-whisper-base/vocabulary.txt",
+      "size": 459861,
+      "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+    },
+    {
+      "group": "stt-small",
+      "repo": "Systran/faster-whisper-small",
+      "revision": "536b0662742c02347bc0e980a01041f333bce120",
+      "file": "config.json",
+      "dest": "faster-whisper-small/config.json",
+      "size": 2370,
+      "sha256": "b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828"
+    },
+    {
+      "group": "stt-small",
+      "repo": "Systran/faster-whisper-small",
+      "revision": "536b0662742c02347bc0e980a01041f333bce120",
+      "file": "model.bin",
+      "dest": "faster-whisper-small/model.bin",
+      "size": 483546902,
+      "sha256": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671"
+    },
+    {
+      "group": "stt-small",
+      "repo": "Systran/faster-whisper-small",
+      "revision": "536b0662742c02347bc0e980a01041f333bce120",
+      "file": "tokenizer.json",
+      "dest": "faster-whisper-small/tokenizer.json",
+      "size": 2203239,
+      "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"
+    },
+    {
+      "group": "stt-small",
+      "repo": "Systran/faster-whisper-small",
+      "revision": "536b0662742c02347bc0e980a01041f333bce120",
+      "file": "vocabulary.txt",
+      "dest": "faster-whisper-small/vocabulary.txt",
+      "size": 459861,
+      "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+    },
+    {
+      "group": "tts",
+      "repo": "rhasspy/piper-voices",
+      "revision": "7d1912925c997866f80a3948d2122926c87a6058",
+      "file": "en/en_GB/alba/medium/en_GB-alba-medium.onnx",
+      "dest": "piper/en_GB-alba-medium.onnx",
+      "size": 63221984,
+      "sha256": "1f9da809b6da1ef4190bb5dd6cce4f4af803274539e9cf9e0693085150bac3d7"
+    },
+    {
+      "group": "tts",
+      "repo": "rhasspy/piper-voices",
+      "revision": "7d1912925c997866f80a3948d2122926c87a6058",
+      "file": "en/en_GB/alba/medium/en_GB-alba-medium.onnx.json",
+      "dest": "piper/en_GB-alba-medium.onnx.json",
+      "size": 6295,
+      "sha256": "ed4b1f015a8aae5eb26d4bdeed7b712c660f5698a0dd954aa6df9c8be60b900b"
+    },
+    {
+      "group": "tts",
+      "repo": "rhasspy/piper-voices",
+      "revision": "7d1912925c997866f80a3948d2122926c87a6058",
+      "file": "en/en_GB/alba/medium/MODEL_CARD",
+      "dest": "piper/en_GB-alba-medium.MODEL_CARD.txt",
+      "size": 501,
+      "sha256": "0190e1016a03c46c23f8e920f395a83fc82705ed1b49ba1ded185d7d8357dd6a"
+    },
+    {
+      "group": "wake-dev-noncommercial",
+      "repo": "github.com/dscripka/openWakeWord",
+      "revision": "v0.5.1",
+      "file": "melspectrogram.onnx",
+      "url": "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/melspectrogram.onnx",
+      "dest": "wake/melspectrogram.onnx",
+      "size": 1087958,
+      "sha256": "ba2b0e0f8b7b875369a2c89cb13360ff53bac436f2895cced9f479fa65eb176f",
+      "licence_note": "CC BY-NC-SA 4.0 per openWakeWord README. Development testing only. Never ship."
+    },
+    {
+      "group": "wake-dev-noncommercial",
+      "repo": "github.com/dscripka/openWakeWord",
+      "revision": "v0.5.1",
+      "file": "embedding_model.onnx",
+      "url": "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/embedding_model.onnx",
+      "dest": "wake/embedding_model.onnx",
+      "size": 1326578,
+      "sha256": "70d164290c1d095d1d4ee149bc5e00543250a7316b59f31d056cff7bd3075c1f",
+      "licence_note": "CC BY-NC-SA 4.0 per openWakeWord README. Development testing only. Never ship."
+    },
+    {
+      "group": "wake-dev-noncommercial",
+      "repo": "github.com/dscripka/openWakeWord",
+      "revision": "v0.5.1",
+      "file": "hey_jarvis_v0.1.onnx",
+      "url": "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/hey_jarvis_v0.1.onnx",
+      "dest": "wake/hey_jarvis_v0.1.onnx",
+      "size": 1271370,
+      "sha256": "94a13cfe60075b132f6a472e7e462e8123ee70861bc3fb58434a73712ee0d2cb",
+      "licence_note": "CC BY-NC-SA 4.0 per openWakeWord README. Development testing only. Never ship."
+    }
+  ]
+}
