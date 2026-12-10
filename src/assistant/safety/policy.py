@@ -26,6 +26,7 @@ from assistant.brain.schemas import (
     AddText,
     CreateFile,
     CreateFolder,
+    EditorKey,
     Intent,
     IntentAdapter,
     OpenApp,
@@ -33,6 +34,8 @@ from assistant.brain.schemas import (
     OpenFolder,
     OpenUrl,
     ReadFile,
+    TypeText,
+    WriteText,
 )
 from assistant.config import IMAGE_TYPES, READABLE_TYPES, WRITABLE_TYPES, Allowlist
 
@@ -193,6 +196,9 @@ class Policy:
         )
         self._clock = clock
         self._recent: deque[float] = deque()
+        # D61: the folder opened or made last; new folders and files go here when no place is
+        # said. Set by the assistant after it opens one; always checked against the roots again.
+        self.here: Path | None = None
 
     @property
     def allowlist(self) -> Allowlist:
@@ -244,6 +250,14 @@ class Policy:
             return self._step_add_text(intent)
         if isinstance(intent, ReadFile):
             return self._step_read(intent)
+        if isinstance(intent, TypeText | WriteText | EditorKey):
+            # D61: only into an allowed editor; which window is found when it is done.
+            if not self._allowlist.typing.enabled:
+                raise _Deny(3, "deny_typing")
+            if isinstance(intent, TypeText) and (
+                not intent.text.strip() or _TYPE_CONTROL.search(intent.text)
+            ):
+                raise _Deny(3, "deny_typing")
         return None, ""
 
     def _step3_folder(self, intent: OpenFolder) -> tuple[Path, str]:
@@ -333,6 +347,14 @@ class Policy:
             parts = parts[1:]
         if not named and wanted:
             raise _Deny(3, "deny_folder")
+        if not named and self.here is not None:
+            # D61: no place said: the folder opened last ("make a folder here").
+            here = os.path.realpath(self.here)
+            for root in roots:
+                real = os.path.realpath(root.path)
+                if is_inside(here, real) and os.path.isdir(here):
+                    inside = Path(os.path.relpath(here, real)).parts
+                    return real, root.name, [p for p in inside if p != "."] + parts
         root = (named or roots)[0]
         return os.path.realpath(root.path), root.name, parts
 
@@ -644,6 +666,7 @@ def _documents_in(root: Path, types: set[str], depth: int, limit: int) -> list[P
 
 # Line breaks and other control characters are never written into a file.
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_TYPE_CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f]")  # typed text may have line breaks only
 
 
 def _check_new_name(name: str) -> None:

@@ -65,6 +65,11 @@ class LoadingIntentSource:
         if self.model:
             self.model.cancel()
 
+    def write(self, topic: str) -> str | None:
+        """D61: text written by the model, or None while it is loading or if it cannot."""
+        write = getattr(self.model, "write", None)
+        return write(topic) if write is not None else None
+
 
 def play_tone() -> None:
     """A short rising tone that means 'speak now'."""

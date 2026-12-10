@@ -26,13 +26,21 @@ WHAT THE ASSISTANT CAN DO
   change or damage the computer (such as Command Prompt, the Registry Editor, installers and
   remote-control programs) are always refused. The lists are set up for you and cannot be changed
   by voice.
+- Type into the document you have open in Notepad, WordPad or Word: your own words ("type I am
+  a boy"), or text it writes for you ("help me write a note to my teacher"). It reads the
+  start of any text it wrote back to you and types it only after you say yes. It can also go to
+  a new line, undo, redo, delete the last word, and press save. It types by pasting, so what
+  you had copied may be replaced if it was a picture or a file; copied text is put back.
 - Answer simple questions, tell you the time, and repeat what it said.
 
 WHAT THE ASSISTANT CANNOT DO
 - It cannot delete, move, rename or replace your files or folders, and it never removes or
   changes words already in a file. It only adds new things, after you say yes.
 - It cannot install programs or change computer settings.
-- It cannot click buttons or type into other programs.
+- It cannot click buttons. It types only into Notepad, WordPad or Word, never into a command
+  prompt, a browser or any other program.
+- Text it writes for you comes from a small offline model and can be wrong, especially facts
+  and lists. Listen to the read-back, and check what was typed.
 - It does nothing you did not ask for. It runs no tasks in the background.
 
 YOUR PRIVACY

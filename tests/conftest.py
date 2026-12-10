@@ -47,6 +47,23 @@ class FakePlatform:
     def list_apps(self) -> list[tuple[str, str]]:
         return list(INSTALLED)
 
+    # D61: open editor windows, front first; what was typed and pressed.
+    editors: list[Any] = []  # noqa: RUF012 - replaced per test
+    lost = False
+
+    def editor_windows(self, editors: tuple[str, ...]) -> list[Any]:
+        return [w for w in self.editors if w.program in editors]
+
+    def type_into(self, window: Any, text: str, at_end: bool = False) -> None:
+        from assistant.editor_typing import EditorLost
+
+        if self.lost:
+            raise EditorLost(window.title)
+        self.calls.append(("type_end" if at_end else "type", f"{window.title}|{text}"))
+
+    def press_key(self, window: Any, key: str) -> None:
+        self.calls.append(("press", f"{window.title}|{key}"))
+
 
 # A small copy of what Windows lists on a real computer (see app_catalog.py).
 INSTALLED = [

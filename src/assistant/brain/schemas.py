@@ -70,6 +70,30 @@ class AddText(_Intent):
     text: str = Field(max_length=1000)
 
 
+class TypeText(_Intent):
+    """D61: the person's own words, typed where the cursor is in the open editor (Notepad,
+    WordPad or Word). ``name``: the document or editor they named, if any."""
+
+    action: Literal["type_text"]
+    name: str = Field(default="", max_length=128)
+    text: str = Field(max_length=2000)
+
+
+class WriteText(_Intent):
+    """D61: "help me write a letter to my landlord": the assistant writes the text, reads the
+    start back, and types it into the open editor after a yes."""
+
+    action: Literal["write_text"]
+    topic: str = Field(max_length=200)
+
+
+class EditorKey(_Intent):
+    """D61: a key in the open editor: a new line, undo, redo, save, or delete the last word."""
+
+    action: Literal["editor_key"]
+    key: Literal["new_line", "undo", "redo", "save", "delete_word"]
+
+
 class ReadFile(_Intent):
     """D56: read a text or Word document aloud, a part at a time. Nothing is changed."""
 
@@ -108,6 +132,9 @@ Intent = (
     | CreateFile
     | AddText
     | ReadFile
+    | TypeText
+    | WriteText
+    | EditorKey
     | Simple
     | AdjustSpeech
     | Answer

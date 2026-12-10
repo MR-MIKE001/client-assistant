@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from assistant.brain.grammar import build_grammar
-from assistant.brain.prompts import build_prompt, build_system_prompt
+from assistant.brain.prompts import build_prompt, build_system_prompt, build_write_prompt
 from assistant.brain.schemas import UNKNOWN, Intent, parse_intent
 from assistant.config import Allowlist, LlmSection
 
@@ -43,6 +43,17 @@ def use_runtime(runtime_dir: Path) -> None:
 
 
 def llama_generator(settings: LlmSection, model_path: Path, runtime_dir: Path) -> Generator:
+    return llama_models(settings, model_path, runtime_dir)[0]
+
+
+WRITE_TOKENS = 450  # D61: a short letter or a list of 36 states; never an essay
+
+
+def llama_models(
+    settings: LlmSection, model_path: Path, runtime_dir: Path
+) -> tuple[Generator, Generator]:
+    """(intent generator, writer). The intent generator can only produce an intent's JSON; the
+    writer produces plain text for the person to read back and approve before it is typed."""
     if not model_path.is_file():
         raise ModelUnavailable(f"model file not found: {model_path}")
     use_runtime(runtime_dir)
@@ -70,7 +81,20 @@ def llama_generator(settings: LlmSection, model_path: Path, runtime_dir: Path) -
         for chunk in stream:
             yield chunk["choices"][0]["text"]
 
-    return generate
+    def write(prompt: str) -> Iterator[str]:
+        stream: Any = llama.create_completion(
+            prompt,
+            max_tokens=WRITE_TOKENS,
+            temperature=0.3,
+            repeat_penalty=1.3,  # small models loop ("Bida, Bida, Bida, ...")
+            frequency_penalty=0.5,
+            stop=["<|im_end|>", "<|im_start|>"],
+            stream=True,
+        )
+        for chunk in stream:
+            yield chunk["choices"][0]["text"]
+
+    return generate, write
 
 
 class LlmIntentSource:
@@ -80,8 +104,10 @@ class LlmIntentSource:
         allowlist: Allowlist,
         timeout_s: float,
         on_timeout: Callable[[str], None] | None = None,
+        writer: Generator | None = None,
     ) -> None:
         self._generate = generator
+        self._writer = writer
         self._system = build_system_prompt(allowlist)
         self._timeout_s = timeout_s
         self._on_timeout = on_timeout
@@ -136,3 +162,21 @@ class LlmIntentSource:
     def parse(self, text: str) -> Intent:
         raw = self.raw(text)
         return UNKNOWN if raw is None else parse_intent(raw)
+
+    def write(self, topic: str, timeout_s: float = 120.0) -> str | None:
+        """D61: plain text written for the person ("a short letter to my landlord"), or None."""
+        if self._writer is None:
+            return None
+        cancel = self._cancel = threading.Event()
+        deadline = time.monotonic() + timeout_s
+        pieces: list[str] = []
+        with self._model_lock:
+            try:
+                for piece in self._writer(build_write_prompt(topic)):
+                    if cancel.is_set() or time.monotonic() > deadline:
+                        return None
+                    pieces.append(piece)
+            except Exception:
+                log.exception("language model failed to write")
+                return None
+        return "".join(pieces).strip() or None

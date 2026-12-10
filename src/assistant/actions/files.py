@@ -151,6 +151,24 @@ def add_text(decision: Decision, context: ActionContext) -> str:
         or any(ch in text for ch in "\r\n")
     ):
         return context.messages.get("deny_add_text")
+    # D61: the file is open in Notepad: add the line there, at the end, so the window shows it
+    # and saving it later does not lose it.
+    from assistant.actions.editor import open_in_editor, window_name
+    from assistant.editor_typing import EditorLost
+
+    window = open_in_editor(context, Path(real).name)
+    if window is not None:
+        context.check_stop()
+        try:
+            context.platform.type_into(window, text, at_end=True)
+        except EditorLost:
+            return context.messages.get("editor_lost", window=window_name(window))
+        return context.messages.get(
+            "text_added_in_editor",
+            text=text,
+            name=decision.display_name,
+            window=window_name(window),
+        )
     with open(real, "rb") as handle:  # does the file already end with a line break?
         handle.seek(0, os.SEEK_END)
         size = handle.tell()

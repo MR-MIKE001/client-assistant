@@ -21,7 +21,16 @@ from assistant.actions.reading import Reader
 from assistant.actions.registry import ActionContext, Registry, build_registry
 from assistant.brain import quick
 from assistant.brain.quick import IntentSource
-from assistant.brain.schemas import UNKNOWN, Answer, Intent, Simple
+from assistant.brain.schemas import (
+    UNKNOWN,
+    Answer,
+    CreateFile,
+    CreateFolder,
+    Intent,
+    Simple,
+    TypeText,
+    WriteText,
+)
 from assistant.config import (
     RATE_MAX,
     RATE_MIN,
@@ -55,8 +64,11 @@ _OPEN_ACTIONS = frozenset(
         "create_file",
         "add_text",
         "read_file",
+        "type_text",
+        "write_text",
     }
 )
+_WRITE_MAX = 2000  # D61: characters of written text typed at most
 # Below this transcription confidence, an action is read back before it runs.
 LOW_CONFIDENCE = 0.6
 LATE_ANSWER_S = 30.0  # D60: "yes" this soon after a question timed out asks it again
@@ -466,7 +478,7 @@ class Assistant:
             )
             intent: Intent = Answer(action="answer", text=reply)
         else:
-            intent = quick.keep_said_words(self._understand(text), text)
+            intent = self._place_said(quick.keep_said_words(self._understand(text), text), text)
         self.machine.check_stop(epoch)
 
         if isinstance(intent, Simple) and intent.action == "stop":
@@ -527,6 +539,13 @@ class Assistant:
         else:
             confirmed = True
             prompt = "" if asked else self._confirm_prompt(decision, confidence)
+            if isinstance(intent, WriteText):
+                written = self._write_for(intent, epoch)
+                if isinstance(written, str):
+                    self._audit_decision(text, source, intent, decision, None, "denied", None)
+                    self._reply(written, epoch)
+                    return written
+                decision, prompt = written
             if prompt:
                 outcome = self._confirm(prompt, epoch)
                 confirmation = outcome.value
@@ -541,6 +560,7 @@ class Assistant:
                     self.machine.to(State.ACTING, epoch)
                     reply = self.registry.run(decision, self._context(epoch), confirmed=confirmed)
                     result = "ok"
+                    self._remember_place(decision)
                     reply = " ".join([reply, *self._notes(text, intent)]).strip()
                 except (Stopped, InvalidTransition):
                     result, error = "cancelled", "stopped before the action ran"
@@ -554,6 +574,59 @@ class Assistant:
         if reply:
             self._reply(reply, epoch)
         return reply
+
+    # ---- D61: the open folder, and writing for the person ----------------------------------
+
+    def _place_said(self, intent: Intent, text: str) -> Intent:
+        """A new folder or file goes where the person said. A root the model filled in by itself
+        ("Documents") is dropped, so it goes to the folder opened last, as "here" means."""
+        if not isinstance(intent, CreateFolder | CreateFile) or not intent.root:
+            return intent
+        if quick.says_here(text) or intent.root.casefold() not in text.casefold():
+            return intent.model_copy(update={"root": ""})
+        return intent
+
+    def _remember_place(self, decision: Decision) -> None:
+        """After a folder (or a file in one) is opened or made, "here" means that folder."""
+        from pathlib import Path
+
+        target = decision.target
+        if not isinstance(target, Path):
+            return
+        action = decision.intent.action
+        if action in ("open_folder", "create_folder"):
+            self.policy.here = target
+        elif action in ("open_file", "create_file"):
+            self.policy.here = target.parent
+
+    def _write_for(self, intent: WriteText, epoch: int) -> str | tuple[Decision, str]:
+        """Write the text asked for, then return (what to type, the question to ask first), or a
+        reply when there is nothing to type into or the text could not be written."""
+        from assistant.actions.editor import find_editor, window_name
+
+        window = find_editor(self._context(epoch))
+        if window is None:
+            return self.messages.get("no_editor")
+        self.say(self.messages.get("writing_now"), remember=False)
+        self.machine.check_stop(epoch)
+        write = getattr(self.intents, "write", None)
+        written = write(intent.topic) if write is not None else None
+        self.machine.check_stop(epoch)
+        text = _clean_written(written or "")
+        if not text:
+            return self.messages.get("write_failed")
+        typed = TypeText(action="type_text", text=text)
+        lines = [line for line in text.splitlines() if line.strip()]
+        count = f"{len(lines)} lines" if len(lines) > 1 else f"{len(text.split())} words"
+        start = " ".join(" ".join(lines[:3]).split()[:14])
+        prompt = self.messages.get(
+            "confirm_write",
+            client_name=self.profile.client_name,
+            lines=count,
+            start=start,
+            window=window_name(window),
+        )
+        return Decision(Outcome.CONFIRM, typed, 6, "confirm_write"), prompt
 
     def _audit_decision(
         self,
@@ -676,3 +749,24 @@ class Assistant:
         self.confirmer.begin()
         self.say(prompt)
         return self.confirmer.wait()
+
+
+def _clean_written(text: str) -> str:
+    """Model text made safe to type: no control characters, no markdown marks, no blank runs."""
+    lines: list[str] = []
+    for raw in text.replace("\r", "").split("\n"):
+        line = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", raw)
+        line = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s+", "", line)  # bullets and numbers
+        line = line.replace("**", "").replace("__", "").strip()
+        if line or (lines and lines[-1]):
+            lines.append(line)
+    # "Here are the 36 states in Nigeria:" is the model talking, not the text asked for.
+    while lines and re.match(r"^(?:here|sure|certainly|below|okay|ok)\b.*:$", lines[0], re.I):
+        lines.pop(0)
+    items = [i.strip().casefold() for i in re.split(r"[,\n]", "\n".join(lines)) if i.strip()]
+    if len(items) >= 6 and max(items.count(i) for i in set(items)) > max(3, len(items) * 0.3):
+        return ""  # it got stuck repeating itself ("Bida, Bida, Bida, ..."): nothing to type
+    cleaned = "\n".join(lines).strip()
+    if len(cleaned) > _WRITE_MAX:
+        cleaned = cleaned[:_WRITE_MAX].rsplit("\n", 1)[0]
+    return cleaned

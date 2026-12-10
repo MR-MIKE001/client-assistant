@@ -266,12 +266,40 @@ class Files(_Frozen):
 WRITABLE_TYPES = (".txt", ".md", ".csv")
 
 
+# D61: programs the assistant may type into. Only text editors: never a command prompt,
+# PowerShell, terminal, browser or anything that runs what is typed.
+_EDITORS = ("notepad.exe", "wordpad.exe", "winword.exe")
+NEVER_TYPE_INTO = frozenset({
+    "cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "wt.exe", "conhost.exe",
+    "openconsole.exe", "regedit.exe", "mmc.exe", "explorer.exe", "taskmgr.exe", "wscript.exe",
+    "cscript.exe", "mshta.exe", "rundll32.exe", "code.exe", "bash.exe", "wsl.exe",
+})  # fmt: skip
+
+
+class Typing(_Frozen):
+    """D61: type the person's words (or text written for them, after a yes) into the editor that
+    is open, and press a few editing keys (new line, undo, redo, save, delete last word)."""
+
+    enabled: bool = False
+    editors: tuple[str, ...] = _EDITORS
+
+    @field_validator("editors")
+    @classmethod
+    def _editors(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        cleaned = tuple(item.strip().lower() for item in value)
+        for item in cleaned:
+            if item in NEVER_TYPE_INTO or not re.match(r"^[a-z0-9_.-]{1,64}\.exe$", item):
+                raise ValueError(f"cannot type into {item!r}")
+        return cleaned
+
+
 class Allowlist(_Frozen):
     folder_roots: tuple[FolderRoot, ...] = ()
     websites: Websites = Websites()
     apps: tuple[AllowedApp, ...] = ()
     installed_apps: InstalledApps = InstalledApps()
     files: Files = Files()
+    typing: Typing = Typing()
     risky_actions: tuple[str, ...] = ()
 
 

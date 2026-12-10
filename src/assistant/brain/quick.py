@@ -18,6 +18,7 @@ from assistant.brain.schemas import (
     AdjustSpeech,
     CreateFile,
     CreateFolder,
+    EditorKey,
     Intent,
     OpenApp,
     OpenFile,
@@ -26,6 +27,8 @@ from assistant.brain.schemas import (
     ReadFile,
     Reserved,
     Simple,
+    TypeText,
+    WriteText,
 )
 from assistant.config import Allowlist
 
@@ -165,6 +168,10 @@ def grounded(intent: Intent, text: str) -> bool:
             and bool(intent.text.strip())
             and _said_all(intent.text, said)
         )
+    if isinstance(intent, TypeText):  # D61: only the person's own words are typed
+        return bool(intent.text.strip()) and _said_all(intent.text, said)
+    if isinstance(intent, WriteText):
+        return _said_any(intent.topic, said)
     return True
 
 
@@ -187,7 +194,7 @@ def keep_said_words(intent: Intent, text: str) -> Intent:
     the file name as its contents. Words that were not said are dropped here, before the
     grounding check, so the read-back is exactly what was said.
     """
-    if not isinstance(intent, AddText | CreateFile) or not intent.text:
+    if not isinstance(intent, AddText | CreateFile | TypeText) or not intent.text:
         return intent
     heard = set(re.findall(r"[a-z0-9']+", _spoken_form(text)))
     kept = [w for w in intent.text.split() if set(re.findall(r"[a-z0-9']+", w.casefold())) <= heard]
@@ -227,6 +234,47 @@ _RESERVED_WORDS: tuple[tuple[str, str], ...] = (
     (r"\b(change|set|turn (on|off))\b", "change_setting"),
 )
 
+
+# ---- D61: typing into the open editor ------------------------------------------------------
+_EDITOR_KEYS: dict[str, set[str]] = {
+    "new_line": {"new line", "next line", "press enter", "enter", "new paragraph", "line break"},
+    "undo": {"undo", "undo that", "undo it", "undo the last change", "undo the change"},
+    "redo": {"redo", "redo that", "redo it"},
+    "save": {"save", "save it", "save this", "save that", "save the file", "save the document",
+             "save my file", "save my document", "save the changes", "save changes",
+             "save the work", "save my work"},
+    "delete_word": {"delete the last word", "delete last word", "delete that word",
+                    "delete the word", "remove the last word", "backspace", "delete word"},
+}  # fmt: skip
+_EDITOR_NAMES = r"notepad|note pad|wordpad|word pad|word|document|file|page|editor"
+# "help me type the 26 states in Nigeria": the assistant writes it (asks before typing).
+_WRITE_FOR_HELP = re.compile(
+    r"^(?:please )?(?:can you |could you |would you )?(?:please )?help me (?:to )?"
+    r"(?:type|write|draft|compose|list|make)(?: out| down| up)? (.+)$",
+    re.I,
+)
+_WRITE_FOR = re.compile(
+    r"^(?:please )?(?:can you |could you |would you )?(?:please )?"
+    r"(?:write|draft|compose|type|make)(?: out| up)?(?: me| for me)? ((?:a|an) "
+    r"(?:(?:short|long|little|small|nice|formal|simple|polite|brief|kind) )*"
+    r"(?:letter|note|poem|story|list|message|email|e-mail|paragraph|essay|speech|prayer|"
+    r"summary|report|reply|application|cv|recipe|plan|shopping list|to-do list|todo list|"
+    r"invitation|announcement|thank you note|birthday message|card)\b.*)$",
+    re.I,
+)
+_WRITE_LIST = re.compile(
+    r"^(?:please )?(?:can you |could you )?(?:type|write|list)(?: out| down)?(?: for me)? "
+    r"((?:all )?the \d+ .+|(?:a )?list of .+|all the .+)$",
+    re.I,
+)
+# "type I am a boy", "in the notepad type, I am a boy", "write hello world"
+_DICTATE = re.compile(
+    rf"^(?:please )?(?:(?:in|into|on) (?:the |my |this )?(?P<where>{_EDITOR_NAMES})[ ,]+)?"
+    r"(?:please )?(?:can you )?(?:type|write down|write|put down|enter|dictate)"
+    rf"(?:(?: in| into| on) (?:the |my |this )?(?P<where2>{_EDITOR_NAMES}))?"
+    r"(?: this| the following| that)?[ ,:]+(?!(?:in|into|on|inside)\b)(?P<text>.+)$",
+    re.I,
+)
 
 # D48: "edit my shopping list", "open the budget document"
 _EDIT = re.compile(r"^(?:please )?(?:edit|write in|type in|work on) (?:the |my )?(.+?)$", re.I)
@@ -322,7 +370,17 @@ class RuleIntentSource:
                 r"^(?:please )?open (?:my |the )?(\w+)(?: folder)?$", text.strip(" .!?"), re.I
             )
             return intent if plain and plain.group(1).casefold() in roots else None
-        if isinstance(intent, OpenFile | CreateFolder | CreateFile | AddText | ReadFile):
+        if isinstance(
+            intent,
+            OpenFile
+            | CreateFolder
+            | CreateFile
+            | AddText
+            | ReadFile
+            | TypeText
+            | WriteText
+            | EditorKey,
+        ):
             return intent  # the policy checks the place and the name; writing asks first
         if isinstance(intent, Reserved | OpenUrl):
             return None
@@ -340,19 +398,41 @@ class RuleIntentSource:
             parts = parts[1:]
         return "\\".join([*parts, name] if name else parts)
 
+    def _typing(self, text: str) -> Intent | None:
+        """D61: editing keys, writing for the person, and their words typed into the editor."""
+        if not self._allow.typing.enabled:
+            return None
+        words = normalise(text)
+        for key, phrases in _EDITOR_KEYS.items():
+            if words in phrases:
+                return EditorKey.model_validate({"action": "editor_key", "key": key})
+        wanted = _WRITE_FOR_HELP.match(text) or _WRITE_FOR.match(text) or _WRITE_LIST.match(text)
+        if wanted:
+            return WriteText(action="write_text", topic=wanted.group(1).strip())
+        if _ADD_TEXT.match(text):
+            return None  # "put tomatoes on my shopping list": a line added to that file
+        said = _DICTATE.match(text)
+        if said:
+            where = (said.group("where") or said.group("where2") or "").strip()
+            return TypeText(action="type_text", name=where, text=said.group("text").strip())
+        return None
+
     def _parse(self, text: str) -> Intent:
+        typed = self._typing(text)
+        if typed is not None:
+            return typed
         lowered = text.lower()
         for pattern, action in _RESERVED_WORDS:
             if re.search(pattern, lowered):
                 return Reserved.model_validate({"action": action})
         files = self._allow.files
-        made = _NEW_FOLDER.match(text)
+        made = _NEW_FOLDER.match(without_here(text))
         if made and files.create:
             name, where = made.group(1).strip(), (made.group(2) or "").strip()
             return CreateFolder(
                 action="create_folder", root=self._root(where), subpath=self._inside(where, name)
             )
-        made = _NEW_FILE.match(text)
+        made = _NEW_FILE.match(without_here(text))
         if made and files.create:
             name, where = made.group(1).strip(), (made.group(2) or "").strip()
             words = (made.group(3) or "").strip()
@@ -577,3 +657,19 @@ def name_change(text: str) -> tuple[str, str] | None:
             return None
         return who, " ".join(part.capitalize() for part in parts)
     return None
+
+
+# D61: "make a folder called receipts here": the place is the folder opened last.
+_HERE = re.compile(
+    r"[ ,]+(?:here|(?:in|inside|into) (?:here|this folder|the folder|that folder|it|there"
+    r"|the open folder))$",
+    re.I,
+)
+
+
+def says_here(text: str) -> bool:
+    return bool(_HERE.search(text.strip().rstrip(".!?")))
+
+
+def without_here(text: str) -> str:
+    return _HERE.sub("", text.strip().rstrip(".!?"))

@@ -87,6 +87,24 @@ def build_system_prompt(allowlist: Allowlist) -> str:
             _example("add buy milk to my shopping list", action="add_text",
                      name="shopping list", text="buy milk")
         )  # fmt: skip
+    if allowlist.typing.enabled:
+        files += (
+            "Typing goes into the document that is open (Notepad, WordPad or Word), never a new "
+            "file: use type_text with the person's own words in text; use write_text with the "
+            "topic when they ask you to write or list something for them; use editor_key for "
+            "new_line, undo, redo, save or delete_word.\n"
+        )
+        examples += [
+            _example("in the notepad type I am a boy", action="type_text", name="notepad",
+                     text="I am a boy"),
+            _example("put down dear sir comma", action="type_text", name="", text="dear sir,"),
+            _example("help me type the 36 states in Nigeria", action="write_text",
+                     topic="the 36 states in Nigeria"),
+            _example("can you write a short letter to my landlord about the rent",
+                     action="write_text", topic="a short letter to my landlord about the rent"),
+            _example("go to the next line", action="editor_key", key="new_line"),
+            _example("save what I typed", action="editor_key", key="save"),
+        ]  # fmt: skip
     for app in apps[:2]:
         examples.append(_example(f"please open {app} for me", action="open_app", name=app))
     for site in sites[:1]:
@@ -100,6 +118,24 @@ def build_system_prompt(allowlist: Allowlist) -> str:
         "A named folder goes in subpath. Use action answer only for general knowledge questions, "
         "in one short sentence. If the request is unclear, use unknown.\n"
         "Examples:\n" + "\n".join(examples)
+    )
+
+
+WRITE_SYSTEM = (
+    "You write text that a person will put in their document. Write only what they ask for, in "
+    "plain British English. No title unless asked, no introduction, no notes, no markdown, no "
+    "asterisks. For a list, put one item on each line, without numbers or bullets. Keep it "
+    "under 250 words. Be accurate; if you are not sure of a fact, leave it out."
+)
+
+
+def build_write_prompt(topic: str) -> str:
+    """D61: ChatML asking for plain text, for example "a short letter to my landlord"."""
+    clean = " ".join(topic.replace("<|", "").replace("|>", "").split())[:200]
+    return (
+        f"<|im_start|>system\n{WRITE_SYSTEM}<|im_end|>\n"
+        f"<|im_start|>user\nWrite {clean}.<|im_end|>\n"
+        "<|im_start|>assistant\n"
     )
 
 

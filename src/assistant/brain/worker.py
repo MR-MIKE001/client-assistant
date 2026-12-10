@@ -5,6 +5,7 @@ cannot share one process. A separate process also keeps a model crash away from 
 
 Protocol over stdin and stdout, one JSON object per line:
   app -> worker:  {"id": 1, "text": "open notepad"}   or   {"cancel": 1}
+                  or {"id": 2, "write": "a short letter to my landlord"} (D61: plain text)
   worker -> app:  {"ready": true} once, then {"id": 1, "output": "<raw JSON>" | null}
 The worker never acts on anything. It only returns text, which the app validates.
 """
@@ -26,22 +27,24 @@ from assistant.platform_adapter import Platform
 
 log = logging.getLogger(__name__)
 
+WRITE_TIMEOUT_S = 120.0  # D61: up to 450 words of text on a 2-core laptop
+
 
 def serve(stdin: IO[str], stdout: IO[str]) -> int:
     """Worker side."""
-    from assistant.brain.llm import LlmIntentSource, ModelUnavailable, llama_generator
+    from assistant.brain.llm import LlmIntentSource, ModelUnavailable, llama_models
     from assistant.config import load_allowlist, load_config, models_dir, resolve_model_path
 
     config = load_config()
     try:
-        generator = llama_generator(
+        generator, writer = llama_models(
             config.llm, resolve_model_path(config.llm.model_path), models_dir() / "llama-runtime"
         )
     except ModelUnavailable as exc:
         print(json.dumps({"ready": False, "error": str(exc)}), file=stdout, flush=True)
         return 1
     # The worker's own limit is generous; the app enforces the real timeout and sends cancel.
-    source = LlmIntentSource(generator, load_allowlist(), timeout_s=120)
+    source = LlmIntentSource(generator, load_allowlist(), timeout_s=120, writer=writer)
     source.warm_up()
     print(json.dumps({"ready": True}), file=stdout, flush=True)
 
@@ -64,7 +67,10 @@ def serve(stdin: IO[str], stdout: IO[str]) -> int:
     threading.Thread(target=reader, daemon=True).start()
     while (job := jobs.get()) is not None:
         current[0] = int(job["id"])
-        output = source.raw(str(job.get("text", ""))[:300])
+        if "write" in job:
+            output = source.write(str(job["write"])[:200])
+        else:
+            output = source.raw(str(job.get("text", ""))[:300])
         current[0] = None
         print(json.dumps({"id": job["id"], "output": output}), file=stdout, flush=True)
     return 0
@@ -125,16 +131,23 @@ class WorkerIntentSource:
         self._process.stdin.flush()
 
     def raw(self, text: str) -> str | None:
+        return self._ask({"text": text}, text, self._timeout_s)
+
+    def write(self, topic: str) -> str | None:
+        """D61: plain text the model writes for the person; slower, so a longer wait."""
+        return self._ask({"write": topic}, topic, WRITE_TIMEOUT_S)
+
+    def _ask(self, request: dict[str, Any], text: str, timeout_s: float) -> str | None:
         if not self.ready.is_set() or self.failed or self._process.poll() is not None:
             return None
         with self._lock:
             self._next_id += 1
             job = self._active = self._next_id
             try:
-                self._send({"id": job, "text": text})
+                self._send({"id": job, **request})
             except OSError:
                 return None
-        deadline = time.monotonic() + self._timeout_s
+        deadline = time.monotonic() + timeout_s
         with self._arrived:
             while job not in self._results and job not in self._cancelled:
                 left = deadline - time.monotonic()
