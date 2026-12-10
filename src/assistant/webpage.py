@@ -130,6 +130,7 @@ class PageInfo:
     forms: int = 0
     fields: int = 0
     buttons: int = 0
+    passwords: int = 0  # D67: a password box means a sign-in page
 
     @property
     def summary(self) -> str:
@@ -286,6 +287,8 @@ class _Parser(HTMLParser):
             self.info.forms += 1
         elif tag in ("input", "textarea") and attr.get("type", "").casefold() not in _FIELD_TYPES:
             self.info.fields += 1
+            if attr.get("type", "").casefold() == "password":
+                self.info.passwords += 1
         elif tag == "button" or (tag == "input" and attr.get("type", "").casefold() == "submit"):
             self.info.buttons += 1
         if tag in _VOID:

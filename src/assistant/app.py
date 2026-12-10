@@ -438,6 +438,9 @@ class Assistant:
         control = quick.control_intent(text)
         if control is not None:
             return control
+        site = quick.site_request(text)  # D67: "google mail", "mail.com": no model needed
+        if site is not None and self.policy.allowlist.websites.enabled:
+            return site
         clock = quick.clock_question(text)
         if clock == "time":
             spoken = self._now().strftime("%I:%M %p").lstrip("0")

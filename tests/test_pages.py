@@ -334,3 +334,73 @@ def test_public_addresses_pass(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_read_pages_is_off_unless_set() -> None:
     assert Websites().read_pages is False
+
+
+# ---- D67: spoken site names, and "read out what is on the page" --------------------------------
+
+
+@pytest.mark.parametrize(
+    ("said", "url"),
+    [
+        ("Open the website gogo.mail.com", "https://mail.google.com"),
+        ("This is not your website actually to open. Open google mail.com.",
+         "https://mail.google.com"),
+        ("open gmail", "https://mail.google.com"),
+        ("Mail.com", "https://mail.com"),
+        ("open youtube.com for me", "https://youtube.com"),
+        ("go to punchng.com", "https://punchng.com"),
+    ],
+)  # fmt: skip
+def test_spoken_site_names(said: str, url: str) -> None:
+    from assistant.brain.quick import site_request
+
+    found = site_request(said)
+    assert found is not None and found.url == url
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["open report.pdf", "open notepad", "open youtube", "what time is it", "read it"],
+)
+def test_not_sites(said: str) -> None:
+    from assistant.brain.quick import site_request
+
+    assert site_request(said) is None
+
+
+def test_google_mail_opens_gmail(make_assistant: Any, allowlist: Allowlist, platform: Any) -> None:
+    sites = allowlist.websites.model_copy(update={"allow_any": True})
+    assistant: Assistant = make_assistant(
+        allowlist=allowlist.model_copy(update={"websites": sites})
+    )
+    reply = assistant.handle("This is not your website actually to open. Open google mail.com.")
+    assert reply.startswith("Done. I have opened mail.google.com")
+    assert ("open_url", "https://mail.google.com") in platform.calls
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Read out what is on the page.",
+        "read me everything on this site",
+        "read out the words on the page please",
+        "read what it says on the website",
+    ],
+)
+def test_read_out_what_is_on_the_page(browser: Assistant, said: str) -> None:
+    browser.handle("open news.gov.ng")
+    assert browser.handle(said).startswith("Reading Lagos News Today.")
+
+
+def test_a_sign_in_page_is_said_to_need_a_sign_in(browser: Assistant, pages: Any) -> None:
+    pages["https://mail.gov.ng"] = (
+        "https://accounts.gov.ng/v3/signin/identifier",
+        "<html><title>Gmail</title><body><form><input type='email'></form></body></html>",
+    )
+    pages["https://bank.gov.ng"] = (
+        "https://bank.gov.ng/",
+        "<html><body><p>Welcome back</p><form><input type='password'></form></body></html>",
+    )
+    for site in ("mail.gov.ng", "bank.gov.ng"):
+        reply = browser.handle(f"describe {site}")
+        assert "asks you to sign in first" in reply and "screen reader" in reply
