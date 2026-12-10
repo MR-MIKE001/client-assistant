@@ -17,13 +17,58 @@ def status(decision: Decision, context: ActionContext) -> str:
     none = context.messages.get("none_listed")
     allow = context.allowlist
     sites = allow.websites.allowed_domains if allow.websites.enabled else ()
+    apps = context.messages.get(
+        "status_listed_apps", apps=", ".join(app.name for app in allow.apps) or none
+    )
+    catalog = context.catalog
+    if catalog is not None and catalog.enabled and catalog.apps:
+        examples = [app.name for app in catalog.apps if app.name in _WELL_KNOWN][:4]
+        apps = context.messages.get(
+            "status_installed_apps", examples=", ".join(examples or [a.name for a in allow.apps])
+        )
     return context.messages.get(
         "status",
         client_name=context.profile.client_name,
         roots=", ".join(root.name for root in allow.folder_roots) or none,
-        apps=", ".join(app.name for app in allow.apps) or none,
-        sites=", ".join(_site_label(site, context) for site in sites) or none,
+        apps=apps,
+        sites=context.messages.get("status_any_site")
+        if allow.websites.enabled and allow.websites.allow_any
+        else context.messages.get(
+            "status_listed_sites",
+            sites=", ".join(_site_label(site, context) for site in sites) or none,
+        ),
+        files=(context.messages.get("status_files") if allow.files.enabled else "")
+        + (context.messages.get("status_reading") if allow.files.enabled else "")
+        + (
+            context.messages.get("status_writing")
+            if allow.files.create or allow.files.add_text
+            else ""
+        ),
     )
+
+
+# Familiar apps named as examples when every installed app may be opened.
+_WELL_KNOWN = (
+    "WhatsApp",
+    "Microsoft Word",
+    "Word",
+    "Google Chrome",
+    "Microsoft Edge",
+    "Calculator",
+    "Notepad",
+    "File Explorer",
+    "Paint",
+    "Camera",
+    "Photos",
+    "Media Player",
+)
+
+
+def read_more(decision: Decision, context: ActionContext) -> str:
+    """D56: "read more" continues the document being read aloud."""
+    from assistant.actions.files import next_part
+
+    return next_part(context)
 
 
 def repeat_last(decision: Decision, context: ActionContext) -> str:

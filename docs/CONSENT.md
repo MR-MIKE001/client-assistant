@@ -7,14 +7,30 @@ Only install Client Assistant on a computer whose owner agrees to it. If someone
 caregiver) is installing it for you, they must read this to you, and you must agree yourself.
 
 WHAT THE ASSISTANT CAN DO
-- Listen when you press Control, Alt and Space, or when you say the wake phrase (if it is turned on).
-- Open folders inside your approved folders: Documents, Downloads and Desktop.
-- Open websites and apps that are on your approved list. The list is set up for you and cannot be
-  changed by voice.
+- Listen when you press Control, Alt and Space, or when you say its name (you choose the name).
+- After it answers a spoken request, listen for about 8 seconds more, in case you want something
+  else. A tone tells you it is listening.
+- Open folders inside your approved folders: Documents, Downloads, Desktop, Pictures, Music
+  and Videos.
+- Read a document aloud (text, Word, OpenDocument or RTF), a part at a time; say "read more"
+  to go on. It only reads; it changes nothing. PDF files can be opened but not read aloud.
+- Play a song or a video in your media player, and open a picture in your picture viewer.
+- Open a document from those folders (for example a letter or a shopping list) in its usual
+  program, such as Word or Notepad, so you can read or edit it yourself.
+- Create a new folder or a new text file in those folders, and add a line of your words to the
+  end of a text file (for example "add buy milk to my shopping list"). It always tells you
+  exactly what it will do and waits for you to say yes.
+- Open secure (https) websites. Your caregiver can allow any website, or only an approved list,
+  and can block sites. When it is not sure which site or app you meant, it asks you first.
+- Open the apps installed on this computer. Tools that could
+  change or damage the computer (such as Command Prompt, the Registry Editor, installers and
+  remote-control programs) are always refused. The lists are set up for you and cannot be changed
+  by voice.
 - Answer simple questions, tell you the time, and repeat what it said.
 
 WHAT THE ASSISTANT CANNOT DO
-- It cannot delete, move or change your files.
+- It cannot delete, move, rename or replace your files or folders, and it never removes or
+  changes words already in a file. It only adds new things, after you say yes.
 - It cannot install programs or change computer settings.
 - It cannot click buttons or type into other programs.
 - It does nothing you did not ask for. It runs no tasks in the background.
@@ -22,6 +38,9 @@ WHAT THE ASSISTANT CANNOT DO
 YOUR PRIVACY
 - Everything runs on this computer. No sound and no words are sent over the internet.
 - The assistant does not keep recordings of your voice.
+- While it waits for its name, the microphone is on. Each thing you say is turned into text on this
+  computer, checked for the name, and then thrown away. Turn "Listen for my name" off in Settings,
+  or say "pause", to close the microphone.
 - It keeps an activity log on this computer for 90 days. The log holds the time, the request
   (shortened to 200 characters), what the assistant decided and what happened. You can open the log
   from the tray menu. It stays on this computer.

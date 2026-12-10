@@ -31,5 +31,6 @@ exe = EXE(
     name="ClientAssistant",
     console=False,
     version=str(ROOT / "packaging" / "version_info.txt"),
+    icon=str(ROOT / "packaging" / "ClientAssistant.ico"),  # packaging/make_icon.py
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="ClientAssistant")

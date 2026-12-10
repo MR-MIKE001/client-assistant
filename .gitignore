@@ -11,3 +11,36 @@ __pycache__/
 /packaging/output/
 config/profile.yaml
 *.jsonl
+
+# Generated manuals and their generators: kept locally, not published
+/docs/Client-Assistant-User-Manual.pdf
+/docs/Client-Assistant-User-Manual.html
+/docs/Client-Assistant-Developer-Handbook.pdf
+/docs/manual-source/
+
+# Downloaded model files, wherever they end up
+*.gguf
+*.onnx
+*.part
+
+# Personal settings and logs written at run time
+profile.yaml
+!config/profile.example.yaml
+settings.yaml
+*.log
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+
+# Editor, tool and OS files
+.vscode/
+.idea/
+.coverage
+htmlcov/
+Thumbs.db
+desktop.ini
+.DS_Store

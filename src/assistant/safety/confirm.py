@@ -22,13 +22,38 @@ def normalise(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", "", text.lower())).strip()
 
 
+# Spoken answers come through the recogniser as "Yes, please do." or "Okay." (D53).
+_YES_START = frozenset({"yes", "yeah", "yep", "yup", "yea", "sure", "ok", "okay", "correct",
+                        "confirm", "continue", "absolutely", "definitely", "alright"})  # fmt: skip
+_YES_PHRASES = ("go ahead", "do it", "please do", "thats right", "that is right", "all right")
+_NO_WORDS = frozenset({"no", "n", "nope", "nah", "cancel", "dont", "not", "never", "stop",
+                       "wrong", "wait"})  # fmt: skip
+_FILLER = frozenset({"uh", "um", "erm", "er", "oh", "well", "hmm", "mm"})
+
+
 def classify_answer(text: str) -> bool | None:
-    """True for yes, False for no, None for anything else. Only exact phrases count as yes."""
-    words = normalise(text)
+    """True for yes, False for no, None for anything unclear.
+
+    Any word of refusal ("no", "don't", "wait", "stop") means no, and a mix of yes and no is
+    unclear, so a doubtful answer never counts as yes. Yes needs a short reply that starts
+    with a yes word: "yes", "yes please do it", "okay", "yeah sure", "go ahead".
+    """
+    words = normalise(text).replace("do not", "dont").replace("don't", "dont")
     if words in YES:
         return True
     if words in NO:
         return False
+    tokens = [t for t in words.split() if t not in _FILLER]
+    if not tokens:
+        return None
+    joined = " ".join(tokens)
+    has_no = any(t in _NO_WORDS for t in tokens)
+    starts_yes = tokens[0] in _YES_START or joined.startswith(_YES_PHRASES)
+    has_yes = starts_yes or any(t in _YES_START for t in tokens)
+    if has_no:
+        return None if has_yes else False
+    if starts_yes and len(tokens) <= 6:
+        return True
     return None
 
 

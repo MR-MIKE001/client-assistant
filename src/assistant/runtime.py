@@ -13,9 +13,10 @@ from pathlib import Path
 from typing import Any
 
 from assistant.app import Assistant, ConfigStore, Speaker
+from assistant.app_catalog import AppCatalog, app_names_for_hint
 from assistant.audio.hotkey import HotkeyError, Hotkeys
 from assistant.brain.quick import IntentSource, RuleIntentSource
-from assistant.brain.schemas import Intent
+from assistant.brain.schemas import UNKNOWN, Answer, Intent
 from assistant.config import (
     Allowlist,
     Messages,
@@ -26,7 +27,7 @@ from assistant.config import (
     resolve_model_path,
 )
 from assistant.platform_adapter import Platform, get_platform
-from assistant.profile import load_profile
+from assistant.profile import load_profile, user_profile_path
 from assistant.safety.audit import AuditLog
 from assistant.safety.policy import Policy
 
@@ -36,10 +37,13 @@ log = logging.getLogger(__name__)
 class LoadingIntentSource:
     """Uses the simple rules until the language model has loaded in the background."""
 
-    def __init__(self, fallback: IntentSource) -> None:
+    def __init__(self, fallback: IntentSource, loading_reply: str = "") -> None:
         self.fallback = fallback
         self.model: IntentSource | None = None
         self.ready = threading.Event()
+        # Said when the rules cannot help and the model is still loading, instead of
+        # "I did not understand", so the person knows to try again in a moment.
+        self.loading_reply = loading_reply
 
     def parse(self, text: str) -> Intent:
         # Plain commands such as "open notepad" skip the model: on a 2-core laptop the model adds
@@ -48,7 +52,14 @@ class LoadingIntentSource:
             exact = self.fallback.parse_exact(text)
             if exact is not None:
                 return exact
-        return (self.model or self.fallback).parse(text)
+        if self.model is None:
+            intent = self.fallback.parse(text)
+            if intent == UNKNOWN and self.loading_reply and not self.ready.is_set():
+                return Answer(action="answer", text=self.loading_reply)
+            return intent
+        # The engine checks that the target was named (quick.grounded), so a near miss can still
+        # be asked about.
+        return self.model.parse(text)
 
     def cancel(self) -> None:
         if self.model:
@@ -78,6 +89,7 @@ class Runtime:
     notices: list[str] = field(default_factory=list)
     worker: Any = None
     speaker_factory: Any = None
+    catalog: AppCatalog | None = None
 
     def start(self, *, with_audio: bool = True) -> None:
         from assistant.models import missing
@@ -158,22 +170,35 @@ class Runtime:
                 self.models / f"faster-whisper-{config.speech_input.model}",
                 config.speech_input,
                 vocabulary_hint(self.allowlist),
+                extra=self._recogniser_words,
             )
         except SpeechModelMissing:
             self.notices.append(messages.get("speech_input_missing"))
             return
         wake = None
-        if config.activation.wake_enabled:
-            try:
-                wake = WakeDetector(resolve_model_path(config.activation.wake_model))
-            except WakeUnavailable as exc:
-                log.info("wake phrase off: %s", exc)
+        name_wake = False
+        try:
+            wake = WakeDetector(resolve_model_path(config.activation.wake_model))
+        except WakeUnavailable as exc:
+            # D45: no licensed wake model, so listen for the assistant's name instead.
+            name_wake = config.activation.wake_by_name
+            log.info("wake model off (%s); listening for the name: %s", exc, name_wake)
+            if config.activation.wake_enabled and not name_wake:
                 hotkey = config.activation.hotkey.replace("+", " ")
                 self.notices.append(messages.get("wake_missing", hotkey=hotkey))
         cue = play_tone if config.activation.listening_tone else None
-        voice = VoiceLoop(self.assistant, Microphone(), stt, wake, cue)
+        voice = VoiceLoop(self.assistant, Microphone(), stt, wake, cue, name_wake=name_wake)
         voice.start()
         self.voice = voice
+
+    def _recogniser_words(self) -> str:
+        """The assistant's name and installed app names, so Whisper expects them ("Chrome")."""
+        name = self.assistant.profile.assistant_name
+        # The name twice and first: a long list of apps otherwise drowns it ("Bisi" -> "Bessie").
+        words = [f"{name}. {name},"]
+        if self.catalog is not None and self.catalog.ready.is_set():
+            words.append(", ".join(app_names_for_hint(self.catalog.apps, limit=15)) + ".")
+        return " ".join(words)
 
     def push_to_talk(self, source: str) -> None:
         from assistant.audio.voice import VoiceLoop
@@ -218,6 +243,8 @@ def build_runtime(
     logging.basicConfig(level=config.app.log_level)
     allowlist = load_allowlist(directory)
     platform = get_platform()
+    catalog = AppCatalog(allowlist.installed_apps)
+    catalog.load_in_background(platform.list_apps)
     messages = Messages.load(config.app.language, directory)
     models = models_dir()
     notices: list[str] = []
@@ -233,17 +260,22 @@ def build_runtime(
                 return None
 
         speaker = speaker_factory()
-    intents = LoadingIntentSource(RuleIntentSource(allowlist))
+    intents = LoadingIntentSource(
+        RuleIntentSource(allowlist, catalog), messages.get("still_loading")
+    )
     assistant = Assistant(
         store=store,
         messages=messages,
         profile=profile,
-        policy=Policy(allowlist, config.confirm.require_for),
+        profile_path=user_profile_path(),
+        policy=Policy(allowlist, config.confirm.require_for, catalog=catalog),
         platform=platform,
         audit=AuditLog(config.audit.path, config.audit.keep_days),
         intents=intents,
         speaker=speaker,
     )
-    runtime = Runtime(assistant, allowlist, platform, models, intents=intents, notices=notices)
+    runtime = Runtime(
+        assistant, allowlist, platform, models, intents=intents, notices=notices, catalog=catalog
+    )
     runtime.speaker_factory = speaker_factory
     return runtime

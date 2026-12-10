@@ -55,7 +55,7 @@ def test_handler_crash_is_spoken_and_logged(make_assistant: Any, speaker: Any) -
 
 
 def test_open_app_launches_only_the_fixed_path(assistant: Assistant, platform: Any) -> None:
-    assert assistant.handle("open notepad") == "Done. Notepad is open."
+    assert assistant.handle("open notepad") == "Done. I have opened Notepad."
     assert platform.calls == [("launch", str(Path("C:/Windows/System32/notepad.exe")))]
 
 

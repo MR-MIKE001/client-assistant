@@ -37,8 +37,48 @@ class OpenApp(_Intent):
     name: str = Field(max_length=64)
 
 
+class OpenFile(_Intent):
+    """D48: a document in an approved folder, opened in its own program to read or edit."""
+
+    action: Literal["open_file"]
+    name: str = Field(max_length=128)
+
+
+class CreateFolder(_Intent):
+    """D52: a new folder. The last part of subpath is the new folder; the rest must exist."""
+
+    action: Literal["create_folder"]
+    root: str = Field(default="", max_length=64)
+    subpath: str = Field(max_length=256)
+
+
+class CreateFile(_Intent):
+    """D52: a new plain-text file, never replacing one, optionally with the person's words."""
+
+    action: Literal["create_file"]
+    root: str = Field(default="", max_length=64)
+    subpath: str = Field(default="", max_length=256)
+    name: str = Field(max_length=128)
+    text: str = Field(default="", max_length=1000)
+
+
+class AddText(_Intent):
+    """D52: a line added to the end of an existing text file. Nothing is removed or replaced."""
+
+    action: Literal["add_text"]
+    name: str = Field(max_length=128)
+    text: str = Field(max_length=1000)
+
+
+class ReadFile(_Intent):
+    """D56: read a text or Word document aloud, a part at a time. Nothing is changed."""
+
+    action: Literal["read_file"]
+    name: str = Field(max_length=128)
+
+
 class Simple(_Intent):
-    action: Literal["status", "repeat_last", "stop", "pause", "unknown"]
+    action: Literal["status", "repeat_last", "stop", "pause", "read_more", "unknown"]
 
 
 class AdjustSpeech(_Intent):
@@ -59,7 +99,20 @@ class Reserved(_Intent):
     action: ReservedAction
 
 
-Intent = OpenFolder | OpenUrl | OpenApp | Simple | AdjustSpeech | Answer | Reserved
+Intent = (
+    OpenFolder
+    | OpenUrl
+    | OpenApp
+    | OpenFile
+    | CreateFolder
+    | CreateFile
+    | AddText
+    | ReadFile
+    | Simple
+    | AdjustSpeech
+    | Answer
+    | Reserved
+)
 INTENT_MODELS: tuple[type[_Intent], ...] = get_args(Intent)
 IntentAdapter: TypeAdapter[Intent] = TypeAdapter(Annotated[Intent, Field(discriminator="action")])
 

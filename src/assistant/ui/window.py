@@ -11,11 +11,13 @@ import sys
 from typing import Any
 
 import wx
+from wx.lib.scrolledpanel import ScrolledPanel
 
 from assistant import __version__
 from assistant.runtime import Runtime
 from assistant.state import State
 from assistant.ui.accessibility import announce_change, conversation_line, status_text
+from assistant.ui.icon import app_icon
 from assistant.ui.theme import Theme, theme_for
 from assistant.ui.tray import Tray
 
@@ -27,13 +29,17 @@ class MainWindow(wx.Frame):
         self.runtime = runtime
         self.assistant = runtime.assistant
         self.msg = self.assistant.messages.get
-        super().__init__(None, title=self.msg("app_title"), size=(640, 620))
+        super().__init__(None, title=self.msg("app_title"), size=self._fitting_size(660, 780))
+        self._set_icon()
         self._theme: Theme | None = None
+        self._closing = False
         self._building = True
         self._build()
+        self.CentreOnScreen()
         self._building = False
         self.assistant.machine.subscribe(lambda state: wx.CallAfter(self._on_state, state))
         self.assistant.on_message(lambda role, text: wx.CallAfter(self._on_message, role, text))
+        self.assistant.on_profile(lambda _: wx.CallAfter(self._sync_names))
         self.Bind(wx.EVT_CLOSE, self._on_close)
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         self._timer = wx.Timer(self)
@@ -41,6 +47,23 @@ class MainWindow(wx.Frame):
         self._timer.Start(500)  # settings changed by voice or by file show up within a second
         self._sync_settings()
         self._on_state(self.assistant.state)
+
+    @staticmethod
+    def _fitting_size(width: int, height: int) -> tuple[int, int]:
+        """The wanted size, made smaller where the screen (less the taskbar) is smaller."""
+        area = wx.Display(0).GetClientArea()
+        return min(width, area.width), min(height, area.height)
+
+    def _set_icon(self) -> None:
+        """The app icon in the title bar, taskbar and Alt+Tab (not the default Python one)."""
+        bundle = wx.IconBundle()
+        for size in (16, 24, 32, 48, 64, 256):
+            image = app_icon(size)
+            bitmap = wx.Bitmap.FromBufferRGBA(size, size, image.tobytes())
+            icon = wx.Icon()
+            icon.CopyFromBitmap(bitmap)
+            bundle.AddIcon(icon)
+        self.SetIcons(bundle)
 
     # ---- layout --------------------------------------------------------------------------------
 
@@ -59,7 +82,7 @@ class MainWindow(wx.Frame):
         return button
 
     def _build(self) -> None:
-        panel = self.panel = wx.Panel(self)
+        panel = self.panel = ScrolledPanel(self)  # type: ignore[no-untyped-call]
         main = wx.BoxSizer(wx.VERTICAL)
 
         self.status = wx.StaticText(panel, label=status_text(self.assistant))
@@ -89,6 +112,21 @@ class MainWindow(wx.Frame):
 
         box = wx.StaticBoxSizer(wx.VERTICAL, panel, self.msg("label_settings"))
         self.settings_box = box.GetStaticBox()
+        # Names first: they are the settings people look for, so they are never at the bottom.
+        profile = self.assistant.profile
+        self.client_name = self._labelled(
+            self.settings_box,
+            box,
+            self.msg("label_client_name"),
+            wx.TextCtrl(self.settings_box, value=profile.client_name),
+        )
+        self.assistant_name = self._labelled(
+            self.settings_box,
+            box,
+            self.msg("label_assistant_name"),
+            wx.TextCtrl(self.settings_box, value=profile.assistant_name),
+        )
+        self._button(self.settings_box, box, "label_save_names", self._on_save_names)
         self.large = self._check(box, "label_large_text", ("ui", "large_text"))
         self.contrast = self._check(box, "label_high_contrast", ("ui", "high_contrast"))
         self.wake = self._check(box, "label_wake", ("activation", "wake_enabled"))
@@ -100,6 +138,9 @@ class MainWindow(wx.Frame):
         self.version = wx.StaticText(panel, label=f"{self.msg('app_title')} {__version__}")
         main.Add(self.version, 0, wx.ALL, 8)
         panel.SetSizer(main)
+        # Scrolls when the screen is shorter than the window (or text is large); the focused
+        # control is scrolled into view as Tab moves through the window.
+        panel.SetupScrolling(scroll_x=False, scrollToTop=False)  # type: ignore[no-untyped-call]
         self._show_confirm(False)
         self.input.SetFocus()
 
@@ -171,6 +212,7 @@ class MainWindow(wx.Frame):
 
         paint(self)
         self.panel.Layout()
+        self.panel.FitInside()  # update the scroll range
         self.Refresh()
 
     def _on_state(self, state: State) -> None:
@@ -193,6 +235,7 @@ class MainWindow(wx.Frame):
     def _show_confirm(self, pending: bool) -> None:
         self.confirm_box.ShowItems(pending)
         self.panel.Layout()
+        self.panel.FitInside()  # update the scroll range
         if pending and self.IsActive():
             self.no.SetFocus()  # the safe answer has focus
 
@@ -207,6 +250,34 @@ class MainWindow(wx.Frame):
         if text:
             self.input.SetValue("")
             self.assistant.submit(text, "typed")
+
+    def _on_save_names(self, _: Any) -> None:
+        client = self.client_name.GetValue().strip()
+        helper = self.assistant_name.GetValue().strip()
+        try:
+            self.assistant.set_names(client_name=client, assistant_name=helper)
+        except ValueError:
+            self.assistant.announce(self.msg("names_invalid"))
+            self._sync_names()
+            return
+        profile = self.assistant.profile
+        self.assistant.announce(
+            self.msg(
+                "names_saved",
+                client_name=profile.client_name,
+                assistant_name=profile.assistant_name,
+            )
+            + self.assistant.name_tip(profile.assistant_name)
+        )
+
+    def _sync_names(self) -> None:
+        if not self:
+            return
+        profile = self.assistant.profile
+        if not self.client_name.HasFocus():
+            self.client_name.SetValue(profile.client_name)
+        if not self.assistant_name.HasFocus():
+            self.assistant_name.SetValue(profile.assistant_name)
 
     def _on_pause(self, _: Any) -> None:
         if self.assistant.state is State.PAUSED:
@@ -241,14 +312,14 @@ class MainWindow(wx.Frame):
         self.Raise()
 
     def _on_close(self, event: Any) -> None:
-        # Closing the window hides it. The tray icon stays, so the assistant is never hidden.
-        if event.CanVeto():
-            event.Veto()
-            self.Hide()
-            return
-        self.Destroy()
+        # D51 (replaces D30): the close button, Alt+F4 and the tray's Quit all end the program.
+        # Minimise keeps it running.
+        self.quit()
 
     def quit(self) -> None:
+        if self._closing:
+            return
+        self._closing = True
         self._timer.Stop()
         if self.tray:
             self.tray.stop()

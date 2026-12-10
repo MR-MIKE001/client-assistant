@@ -127,6 +127,15 @@ def test_speech_ends_after_silence() -> None:
     assert 1.0 <= len(captured) / 16000 <= 2.0
 
 
+def test_one_click_is_not_speech() -> None:
+    """D57: a click or the tone's echo (one 80 ms frame) does not start an utterance."""
+    click = np.concatenate(
+        [np.zeros(FRAME * 6, np.int16), tone(FRAME / 16000), np.zeros(32000, np.int16)]
+    )
+    frames = iter(frames_of(click))
+    assert EndOfSpeech(0.5, 2.0, 10).capture(lambda: next(frames), lambda: False) is None
+
+
 def test_long_speech_is_cut_at_the_maximum() -> None:
     frames = iter(frames_of(tone(30)))
     captured = EndOfSpeech(0.5, 2.0, 3).capture(lambda: next(frames), lambda: False)
@@ -148,7 +157,7 @@ def test_round_trip(assistant: Assistant, speaker: Any, platform: Any, source: s
             loop.push_to_talk("hotkey")
         else:
             wake.fire.set()
-        wait_for(lambda: speaker.spoken == ["Done. Documents is open."])
+        wait_for(lambda: speaker.spoken == ["Done. I have opened the Documents folder."])
         assert len(platform.calls) == 1
         entry = [e for e in assistant.audit.entries() if e["event"] == "decision"][-1]
         assert entry["source"] == source
@@ -223,15 +232,55 @@ def test_spoken_confirmation(make_assistant: Any, allowlist: Allowlist, platform
 
     assistant = make_assistant(policy=Policy(allowlist, ("open_folder",)), confirm_timeout=5)
     assistant.start_worker()
-    stt = FakeStt("open Documents")
+    stt = AnswerStt("open Documents")
     mic = FakeMic()
-    loop = VoiceLoop(assistant, mic, stt)
+    cues: list[float] = []
+    loop = VoiceLoop(assistant, mic, stt, cue=lambda: cues.append(time.monotonic()))
     loop.start()
     try:
         loop.push_to_talk()
         mic.say(tone(0.5))
         wait_for(lambda: assistant.confirmer.pending)
-        stt.text = "yes"
+        wait_for(lambda: len(cues) == 2)  # D53: a tone says "answer now", as for any request
+        stt.text = "Yes, please do."
+        mic.say(tone(0.4))
+        wait_for(lambda: len(platform.calls) == 1)
+        assert stt.answers == 1  # heard with the yes/no hint, not the names hint
+    finally:
+        loop.close()
+
+
+class AnswerStt(FakeStt):
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.answers = 0
+
+    def transcribe_answer(self, audio: Any) -> tuple[str, float]:
+        self.answers += 1
+        return self.transcribe(audio)
+
+
+def test_unclear_answer_asks_again_and_keeps_listening(
+    make_assistant: Any, allowlist: Allowlist, platform: Any, speaker: Any
+) -> None:
+    from assistant.safety.policy import Policy
+
+    assistant = make_assistant(policy=Policy(allowlist, ("open_folder",)), confirm_timeout=8)
+    assistant.start_worker()
+    stt = AnswerStt("open Documents")
+    mic = FakeMic()
+    cues: list[float] = []
+    loop = VoiceLoop(assistant, mic, stt, cue=lambda: cues.append(time.monotonic()))
+    loop.start()
+    try:
+        loop.push_to_talk()
+        mic.say(tone(0.5))
+        wait_for(lambda: len(cues) == 2)
+        stt.text = "the weather is nice"
+        mic.say(tone(0.4))
+        wait_for(lambda: "Sorry, I did not catch that. Please say yes or no." in speaker.spoken)
+        wait_for(lambda: len(cues) == 3)  # listening again, with a tone
+        stt.text = "okay"
         mic.say(tone(0.4))
         wait_for(lambda: len(platform.calls) == 1)
     finally:
@@ -342,7 +391,7 @@ def test_spoken_round_trip_with_real_recogniser(
         loop.push_to_talk("hotkey")
         mic.say(load_wav("open_documents"))
         wait_for(lambda: bool(speaker.spoken), timeout=30)
-        assert speaker.spoken == ["Done. Documents is open."]
+        assert speaker.spoken == ["Done. I have opened the Documents folder."]
     finally:
         loop.close()
 
@@ -362,3 +411,69 @@ def test_wake_model_fires_on_the_phrase_only() -> None:
     assert fired(load_wav("hey_jarvis"))
     for other in ("open_notepad", "open_documents", "repeat", "stop", "delete_downloads"):
         assert not fired(load_wav(other)), other
+
+
+class EchoMic(FakeMic):
+    """Hears the assistant's own tone, as a laptop microphone does; clear() really clears."""
+
+    def clear(self) -> None:
+        with self.lock:
+            self.pending.clear()
+
+    def read(self, timeout: float = 0.2) -> np.ndarray[Any, Any] | None:
+        time.sleep(FRAME / 16000)  # one frame of real time, so timeouts behave as on a real mic
+        with self.lock:
+            if self.pending:
+                return self.pending.pop(0)
+        return np.zeros(FRAME, dtype=np.int16)
+
+
+class SpeechOnlyStt(FakeStt):
+    """Returns the text only when real speech (not just a short beep) was captured."""
+
+    def transcribe(self, audio: Any) -> tuple[str, float]:
+        self.calls += 1
+        loud = sum(
+            1 for i in range(0, len(audio), FRAME) if abs(audio[i : i + FRAME]).mean() > 0.05
+        )
+        return (self.text, self.confidence) if loud >= 4 else ("", 0.0)
+
+
+def test_own_tone_does_not_end_listening(assistant: Assistant, platform: Any) -> None:
+    """D55: after the tone, a person who waits a moment before speaking is still heard."""
+    assistant.start_worker()
+    mic = EchoMic()
+    stt = SpeechOnlyStt("open Documents")
+    loop = VoiceLoop(assistant, mic, stt, cue=lambda: mic.say(tone(0.12)))
+    loop.start()
+    try:
+        loop.push_to_talk()
+        wait_for(lambda: assistant.state is State.LISTENING)
+        time.sleep(1.6)  # longer than the 1.2 s silence that ends an utterance
+        mic.say(tone(0.5))
+        wait_for(lambda: len(platform.calls) == 1, timeout=5)
+        assert stt.calls == 1
+    finally:
+        loop.close()
+
+
+def test_late_echo_then_speech_is_still_heard(assistant: Assistant, platform: Any) -> None:
+    """D57: the tone reaches the microphone after the queue was cleared (slow speakers), so a
+    short sound is caught first. It has no words, so listening goes on and the request is heard
+    instead of "I did not hear anything"."""
+    assistant.start_worker()
+    mic = EchoMic()
+    stt = SpeechOnlyStt("open Documents")
+    late = lambda: threading.Timer(0.5, lambda: mic.say(tone(0.24))).start()  # noqa: E731
+    loop = VoiceLoop(assistant, mic, stt, cue=late)
+    loop.start()
+    try:
+        loop.push_to_talk()
+        wait_for(lambda: assistant.state is State.LISTENING)
+        time.sleep(2.4)  # the echo, its 1.2 s of silence, then the person speaks
+        mic.say(tone(0.6))
+        wait_for(lambda: len(platform.calls) == 1, timeout=6)
+        assert stt.calls == 2
+        assert not any("did not hear" in said for said in assistant.speaker.spoken)
+    finally:
+        loop.close()

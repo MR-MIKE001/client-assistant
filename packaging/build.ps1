@@ -9,6 +9,9 @@ uv sync --frozen --project piper-helper --group build
 uv run pytest -q -m "not slow"
 if ($LASTEXITCODE -ne 0) { throw "tests failed; not building" }
 
+uv run python packaging\make_icon.py   # the app and installer icon, drawn by assistant.ui.icon
+if ($LASTEXITCODE -ne 0) { throw "icon generation failed" }
+
 Remove-Item -Recurse -Force dist, build -ErrorAction SilentlyContinue
 uv run pyinstaller --noconfirm --distpath dist --workpath build packaging\assistant.spec
 uv run --project piper-helper --group build pyinstaller --noconfirm --distpath dist --workpath build\helper packaging\piper-helper.spec

@@ -1,4 +1,5 @@
 client_name: "Ada"
-greeting: "Good morning, {client_name}. How can I help?"
+assistant_name: "Assistant"   # what you call it; saying this name starts listening
+greeting: "Hello, {client_name}. How can I help?"
 preferred_speech_rate: 1.0
 language: en-GB

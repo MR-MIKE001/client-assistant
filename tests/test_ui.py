@@ -123,10 +123,16 @@ def test_tab_reaches_every_control(window: Any) -> None:
     seen: set[str] = set()
     for _ in range(len(expected) * 3):
         focused = window.FindFocus()
-        if focused is not None:
-            name = focused.GetName()
-            parent = focused.GetParent()
-            seen.add(name if name in expected else parent.GetName())
+        if focused is None:
+            # Another program took the foreground (e.g. the editor running the tests).
+            # Get focus back and carry on, rather than crashing on None.
+            window.Raise()
+            window.input.SetFocus()
+            pump()
+            continue
+        name = focused.GetName()
+        parent = focused.GetParent()
+        seen.add(name if name in expected else parent.GetName())
         focused.Navigate(wx.NavigationKeyEvent.IsForward)
         pump()
     assert expected <= seen
@@ -138,9 +144,11 @@ def test_typed_request_and_reply_are_shown(window: Any, speaker: Any) -> None:
     pump(lambda: window.conversation.GetCount() == 2, timeout=3)
     assert window.conversation.GetStrings() == [
         "You: open Documents",
-        "Assistant: Done. Documents is open.",
+        "Assistant: Done. I have opened the Documents folder.",
     ]
-    assert speaker.spoken == ["Done. Documents is open."]  # the same wording is spoken
+    assert speaker.spoken == [
+        "Done. I have opened the Documents folder."
+    ]  # the same wording is spoken
 
 
 def test_status_line_follows_the_state(window: Any, assistant: Assistant) -> None:
@@ -198,3 +206,54 @@ def test_rate_spin_saves_the_setting(window: Any, assistant: Assistant) -> None:
     window._save("speech_output", "rate", 1.3)
     pump(lambda: window.rate.GetValue() == 130)
     assert assistant.store.get().speech_output.rate == 1.3
+
+
+def test_window_fits_the_screen_and_scrolls(window: Any) -> None:
+    """On a short screen (this laptop: 672 px) every control must still be reachable."""
+    area = wx.Display(0).GetClientArea()
+    width, height = window.GetSize()
+    assert width <= area.width and height <= area.height
+    window.SetSize(660, 300)  # much shorter than the contents
+    pump()
+    window.volume.SetFocus()  # the last control in Settings
+    pump()
+    top = window.panel.GetScreenRect().GetTop()
+    bottom = window.panel.GetScreenRect().GetBottom()
+    rect = window.volume.GetScreenRect()
+    assert top <= rect.GetTop() and rect.GetBottom() <= bottom + 1
+
+
+def test_name_fields_come_first_in_settings(window: Any) -> None:
+    order = [c.GetName() for c in interactive(window)]
+    messages = window.assistant.messages
+    assert order.index(messages.get("label_client_name")) < order.index(
+        messages.get("label_large_text")
+    )
+    assert order.index(messages.get("label_save_names")) < order.index(
+        messages.get("label_large_text")
+    )
+
+
+def test_close_button_ends_the_program(
+    app: Any, assistant: Assistant, allowlist: Any, platform: Any
+) -> None:
+    """D51: the close button (and Alt+F4) quit, like Quit in the tray."""
+    from assistant.ui.window import MainWindow
+
+    class Tray:
+        stopped = 0
+
+        def stop(self) -> None:
+            Tray.stopped += 1
+
+        def show_state(self, state: Any) -> None:
+            return None
+
+    frame = MainWindow(Runtime(assistant, allowlist, platform, Path("models")))
+    frame.tray = Tray()  # type: ignore[assignment]
+    frame.Show()
+    pump()
+    frame.Close()
+    pump(lambda: not frame)
+    assert not frame  # destroyed, not hidden
+    assert Tray.stopped == 1

@@ -98,6 +98,7 @@ class EndOfSpeech:
         """Collect one utterance. None when nothing was said or the capture was aborted."""
         frames: list[Frame] = []
         pre_roll: list[Frame] = []
+        loud: list[bool] = []
         started = False
         quiet = waited = 0
         while not abort():
@@ -109,8 +110,12 @@ class EndOfSpeech:
             if not started:
                 waited += 1
                 pre_roll = [*pre_roll[-3:], frame]
-                if level > threshold:
+                loud = [*loud[-2:], level > threshold]
+                # Speech is loud for two of three frames; one click or the tone's echo is not.
+                if sum(loud) >= 2:
                     started, frames = True, list(pre_roll)
+                elif level > threshold:
+                    pass  # maybe the first frame of a word: keep the noise floor as it is
                 else:
                     self.noise = 0.95 * self.noise + 0.05 * level
                     if waited >= self.start_frames:

@@ -82,6 +82,26 @@ def test_cancel(worker: Any) -> None:
     assert worker.timeouts == []
 
 
+def test_late_answers_are_not_kept(worker: Any) -> None:
+    """A reply that arrives after a timeout or cancel is dropped, not held for ever."""
+    for _ in range(3):
+        assert worker.parse("slow").action == "unknown"
+    threading.Timer(0.2, worker.cancel).start()
+    assert worker.parse("slow").action == "unknown"
+    assert worker.parse("notepad").action == "open_app"
+    deadline = time.monotonic() + 3
+    while (worker._results or worker._cancelled) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert worker._results == {}
+    assert worker._cancelled == set()
+
+
+def test_cancel_after_finishing_is_a_no_op(worker: Any) -> None:
+    assert worker.parse("notepad").action == "open_app"
+    worker.cancel()
+    assert worker._cancelled == set()
+
+
 def test_dead_worker_gives_unknown() -> None:
     source = WorkerIntentSource(
         PipePlatform(),  # type: ignore[arg-type]
