@@ -524,9 +524,12 @@ class Assistant:
         ):
             # D65: "open the Zara playbook" is a document, not an app. The rules (used while the
             # model loads) take any "open X" as an app; the policy checks the document as usual.
-            document = self.policy.evaluate(OpenFile(action="open_file", name=intent.name))
+            wanted = OpenFile(action="open_file", name=intent.name)
+            document = self.policy.evaluate(wanted)
             if not document.denied:
                 intent, decision = document.intent, document
+            else:  # D66: "the Zara AI Internet" for "Interview": asked about, never just opened
+                guess = self.policy.suggest(wanted)
         if guess is None and decision.denied and decision.message_key in Policy.SUGGEST_FOR:
             guess = self.policy.suggest(intent)
         confirmation: str | None = None

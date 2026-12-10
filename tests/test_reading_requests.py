@@ -127,3 +127,46 @@ def test_an_app_is_still_an_app(bot: Assistant, platform: Any) -> None:
 
 def test_an_unknown_name_is_still_refused(bot: Assistant) -> None:
     assert bot.handle("open the flying saucer") == "I cannot open that app."
+
+
+# ---- D66: "read it out loud for me", and a misheard document name ------------------------------
+
+
+@pytest.fixture
+def two_files(bot: Assistant, home: Path) -> Assistant:
+    (home / "Downloads" / "IT_Agencies_Staffing_Firms.xlsx").write_bytes(b"PK")
+    return bot
+
+
+@pytest.mark.parametrize(
+    "said", ["Read it out loud for me.", "read it to me please", "read this for me now"]
+)
+def test_read_it_is_never_a_file_called_it(two_files: Assistant, said: str) -> None:
+    two_files.handle("edit the ZARA AI Interview Playbook")
+    assert two_files.handle(said).startswith("Reading The Zara AI Interview Playbook.pdf.")
+
+
+def test_the_model_reading_a_file_called_it(two_files: Assistant) -> None:
+    from assistant.brain.schemas import ReadFile
+    from assistant.safety.policy import Outcome
+
+    two_files.handle("edit the ZARA AI Interview Playbook")
+    decision = two_files.policy.evaluate(ReadFile(action="read_file", name="it"))
+    assert decision.outcome is Outcome.ALLOW
+    assert decision.display_name == "The Zara AI Interview Playbook.pdf"
+
+
+def test_read_it_with_nothing_open(two_files: Assistant) -> None:
+    assert two_files.handle("read it out loud for me").startswith("I have not opened")
+
+
+def test_a_misheard_document_name_is_asked_about(two_files: Assistant, platform: Any) -> None:
+    import threading
+
+    answer = threading.Timer(0.1, lambda: two_files.confirmer.answer(True))
+    answer.start()
+    reply = two_files.handle("Open the ZARA AI Internet.")
+    answer.join()
+    assert reply.startswith("Done. I have opened The Zara AI Interview Playbook.pdf.")
+    spoken = " ".join(two_files.speaker.spoken)  # type: ignore[attr-defined]
+    assert "did you mean" in spoken.casefold()

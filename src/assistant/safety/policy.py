@@ -415,6 +415,11 @@ class Policy:
         if not self._allowlist.files.enabled:
             raise _Deny(3, "deny_file")
         current = self.current
+        if _file_words(intent.name) in _POINTING:  # D66: "read it" is never a file called "it"
+            if isinstance(current, Path):
+                found, _name = self._current_document(current)
+                return found, found.name
+            raise _Deny(3, "no_page")
         wanted = set(_file_words(intent.name).split())
         if (
             isinstance(current, Path)
@@ -454,7 +459,7 @@ class Policy:
             raise _Deny(3, "no_page")
         if Path(real).suffix.lower() not in READABLE_TYPES:
             raise _Deny(3, "deny_read", name=Path(real).stem)
-        return Path(real), Path(real).stem
+        return Path(real), Path(real).name
 
     def _documents(self) -> list[Path]:
         types = set(self._allowlist.files.types)
@@ -542,7 +547,10 @@ class Policy:
             return None
         stems = {_file_words(d.stem): d.stem for d in self._documents()}
         close = difflib.get_close_matches(_file_words(intent.name), list(stems), n=1, cutoff=0.7)
-        return OpenFile(action="open_file", name=stems[close[0]]) if close else None
+        if close:
+            return OpenFile(action="open_file", name=stems[close[0]])
+        best = _closest_by_words(_file_words(intent.name), list(stems))
+        return OpenFile(action="open_file", name=stems[best]) if best else None
 
     def _suggest_add_text(self, intent: AddText) -> Intent | None:
         if not self._allowlist.files.add_text:
@@ -674,6 +682,28 @@ def _by_order(wanted: str, documents: list[Path]) -> Path | None:
     if not found:
         return None
     return (min if order == "oldest" else max)(found, key=_modified)
+
+
+# D66: words that point at what is open; never the name of a file.
+_POINTING = frozenset({"it", "this", "that", "them", "this one", "that one", "this document"})
+
+
+def _closest_by_words(said: str, names: list[str]) -> str | None:
+    """ "zara ai internet" -> "the zara ai interview playbook": most of the words said are in the
+    name, each the same or nearly ("internet" for "interview"). At least two must match."""
+    words = sorted(_key_words(said))
+    if len(words) < 2:
+        return None
+    best, best_count = None, 0
+    for name in names:
+        own = name.split()
+        count = sum(
+            any(w == o or difflib.SequenceMatcher(None, w, o).ratio() >= 0.7 for o in own)
+            for w in words
+        )
+        if count >= 2 and count * 3 >= len(words) * 2 and count > best_count:
+            best, best_count = name, count
+    return best
 
 
 def _key_words(name: str) -> set[str]:

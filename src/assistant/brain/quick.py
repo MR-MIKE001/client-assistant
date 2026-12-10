@@ -322,7 +322,7 @@ _READ_PAGE = re.compile(
 _READ_IT = re.compile(
     _POLITE + r"read(?: it| this| that)?(?: out)?(?: (?:it|this|that|the|my))?"
     r"(?: (?:document|file|pdf|doc|one))?(?: out)?"
-    r"(?: to me| for me| out loud| aloud)?(?: please)?$",
+    r"(?: (?:to me|for me|out loud|aloud|loud|please|now|again))*$",
     re.I,
 )
 # D64: a capability question. The model sometimes gives "status" for any question it cannot
