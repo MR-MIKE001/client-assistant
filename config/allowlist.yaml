@@ -26,12 +26,22 @@ websites:
   # still checked: https only, no passwords in the address, no IP numbers or local network names.
   # Set to false to allow only the list above.
   allow_any: true
+  # true: "read the page" and "describe the page" download the page's text (https only, same
+  # address checks, at most 2 MB) so it can be read aloud. Nothing on the page is clicked or sent.
+  read_pages: true
   # Never opened, even when allow_any is true. Same format as allowed_domains.
   blocked_domains: []
     # - casino.example
     # - "*.casino.example"
 # Documents in the folders above can be opened in their own program (Word, Notepad, Excel...) to
 # read or edit them: "edit my shopping list". Programs, scripts and macro documents never open.
+typing:
+  # Type the person's words into the open editor ("type I am a boy"), write text for them after
+  # a yes ("help me write a letter to my landlord"), and press new line, undo, redo, save or
+  # delete the last word. Only into these programs; never a command prompt, terminal or browser.
+  enabled: true
+  editors: [notepad.exe, wordpad.exe, winword.exe]
+
 files:
   enabled: true
   # The assistant may create new folders and new text files (.txt) inside the folders above,

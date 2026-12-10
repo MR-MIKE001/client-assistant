@@ -44,6 +44,9 @@ def classify_answer(text: str) -> bool | None:
     if words in NO:
         return False
     tokens = [t for t in words.split() if t not in _FILLER]
+    # "I said yes", "I say yes please": the answer said again, not a new request (D60)
+    while len(tokens) > 2 and tokens[0] == "i" and tokens[1] in ("said", "say"):
+        tokens = tokens[2:]
     if not tokens:
         return None
     joined = " ".join(tokens)

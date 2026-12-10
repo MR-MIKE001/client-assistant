@@ -18,7 +18,7 @@ from assistant.runtime import Runtime
 from assistant.state import State
 from assistant.ui.accessibility import announce_change, conversation_line, status_text
 from assistant.ui.icon import app_icon
-from assistant.ui.theme import Theme, theme_for
+from assistant.ui.theme import HIGH_CONTRAST_PALETTE, Theme, theme_for, windows_high_contrast
 from assistant.ui.tray import Tray
 
 log = logging.getLogger(__name__)
@@ -29,7 +29,8 @@ class MainWindow(wx.Frame):
         self.runtime = runtime
         self.assistant = runtime.assistant
         self.msg = self.assistant.messages.get
-        super().__init__(None, title=self.msg("app_title"), size=self._fitting_size(660, 780))
+        super().__init__(None, title=self.msg("app_title"), size=self._fitting_size(700, 860))
+        self.SetMinSize(wx.Size(520, 400))
         self._set_icon()
         self._theme: Theme | None = None
         self._closing = False
@@ -47,6 +48,12 @@ class MainWindow(wx.Frame):
         self._timer.Start(500)  # settings changed by voice or by file show up within a second
         self._sync_settings()
         self._on_state(self.assistant.state)
+        wx.CallAfter(self._to_top)
+
+    def _to_top(self) -> None:
+        """Open at the top, with the header in view (focusing the input may scroll down)."""
+        if self:
+            self.panel.Scroll(0, 0)
 
     @staticmethod
     def _fitting_size(width: int, height: int) -> tuple[int, int]:
@@ -65,78 +72,152 @@ class MainWindow(wx.Frame):
             bundle.AddIcon(icon)
         self.SetIcons(bundle)
 
-    # ---- layout --------------------------------------------------------------------------------
+    # ---- layout (D58) ---------------------------------------------------------------------------
+    # Native controls only, so screen readers read every name and role. The look comes from the
+    # colours, spacing and fonts around them; decoration (cards, the status light) never takes
+    # focus and is never the only way something is shown.
 
-    def _labelled(self, parent: Any, sizer: Any, label: str, control: Any) -> Any:
-        """A visible label just before the control: Windows uses it as the accessible name."""
-        sizer.Add(wx.StaticText(parent, label=label), 0, wx.TOP | wx.LEFT | wx.RIGHT, 6)
+    def _role(self, window: Any, role: str) -> Any:
+        window.ca_role = role  # read by apply_theme
+        return window
+
+    def _labelled(self, parent: Any, sizer: Any, label: str, make: Any) -> Any:
+        """A visible label, then the control made by ``make``. The label is created first, so
+        it is the control's previous sibling: Windows uses it as the accessible name."""
+        text = self._role(wx.StaticText(parent, label=label), "label")
+        sizer.Add(text, 0, wx.BOTTOM, 4)
+        control = make()
         control.SetName(label)
-        sizer.Add(control, 0, wx.EXPAND | wx.ALL, 6)
+        sizer.Add(control, 0, wx.EXPAND | wx.BOTTOM, GAP)
         return control
 
-    def _button(self, parent: Any, sizer: Any, key: str, handler: Any) -> Any:
+    def _button(self, parent: Any, sizer: Any, key: str, handler: Any, role: str = "") -> Any:
         button = wx.Button(parent, label=self.msg(key))
         button.SetName(self.msg(key))
         button.Bind(wx.EVT_BUTTON, handler)
-        sizer.Add(button, 0, wx.ALL, 6)
+        self._role(button, role or "button")
+        sizer.Add(button, 0, wx.RIGHT, 8)
         return button
+
+    def _card(self, parent: Any, outer: Any, heading: str) -> tuple[Any, Any]:
+        """A white card with a heading; returns the card and the sizer for its contents."""
+        card = Card(parent)
+        inner = wx.BoxSizer(wx.VERTICAL)
+        title = self._role(wx.StaticText(card, label=heading), "heading")
+        inner.Add(title, 0, wx.BOTTOM, 10)
+        padded = wx.BoxSizer(wx.VERTICAL)
+        padded.Add(inner, 1, wx.EXPAND | wx.ALL, 16)
+        card.SetSizer(padded)
+        outer.Add(card, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 14)
+        return card, inner
 
     def _build(self) -> None:
         panel = self.panel = ScrolledPanel(self)  # type: ignore[no-untyped-call]
+        self._role(panel, "page")
         main = wx.BoxSizer(wx.VERTICAL)
 
-        self.status = wx.StaticText(panel, label=status_text(self.assistant))
+        # The header: icon, title and the status line with its coloured light.
+        header = self.header = self._role(wx.Panel(panel), "header")
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self.logo = wx.StaticBitmap(header, bitmap=_bitmap(app_icon(44)))
+        row.Add(self.logo, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 12)
+        titles = wx.BoxSizer(wx.VERTICAL)
+        self.title = self._role(wx.StaticText(header, label=self.msg("app_title")), "title")
+        titles.Add(self.title, 0, wx.BOTTOM, 2)
+        status_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.light = wx.StaticBitmap(header, bitmap=wx.Bitmap(LIGHT, LIGHT))
+        status_row.Add(self.light, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 6)
+        self.status = wx.StaticText(header, label=status_text(self.assistant))
         self.status.SetName(self.msg("label_status"))
-        main.Add(self.status, 0, wx.EXPAND | wx.ALL, 8)
+        status_row.Add(self.status, 1, wx.ALIGN_CENTER_VERTICAL)
+        titles.Add(status_row, 0, wx.EXPAND)
+        row.Add(titles, 1, wx.ALIGN_CENTER_VERTICAL)
+        frame = wx.BoxSizer(wx.VERTICAL)
+        frame.Add(row, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP | wx.BOTTOM, 16)
+        header.SetSizer(frame)
+        main.Add(header, 0, wx.EXPAND | wx.BOTTOM, 14)
 
+        # Asking: type or speak, and the yes/no answer when a question is pending.
+        ask, inner = self._card(panel, main, self.msg("label_ask"))
         self.input = self._labelled(
-            panel, main, self.msg("label_input"), wx.TextCtrl(panel, style=wx.TE_PROCESS_ENTER)
+            ask,
+            inner,
+            self.msg("label_input"),
+            lambda: wx.TextCtrl(ask, style=wx.TE_PROCESS_ENTER),
         )
         self.input.Bind(wx.EVT_TEXT_ENTER, self._on_send)
-
         buttons = wx.BoxSizer(wx.HORIZONTAL)
-        self._button(panel, buttons, "label_send", self._on_send)
-        self._button(panel, buttons, "label_speak", lambda _: self.runtime.push_to_talk("window"))
-        self.pause_button = self._button(panel, buttons, "label_pause", self._on_pause)
-        self.stop_button = self._button(panel, buttons, "label_stop", self._on_stop)
-        main.Add(buttons, 0)
-
+        self._button(ask, buttons, "label_send", self._on_send)
+        self.speak_button = self._button(
+            ask, buttons, "label_speak", lambda _: self.runtime.push_to_talk("window"), "primary"
+        )
+        self.pause_button = self._button(ask, buttons, "label_pause", self._on_pause)
+        self.stop_button = self._button(ask, buttons, "label_stop", self._on_stop)
+        inner.Add(buttons, 0)
         self.confirm_box = wx.BoxSizer(wx.HORIZONTAL)
-        self.yes = self._button(panel, self.confirm_box, "label_yes", lambda _: self._answer(True))
-        self.no = self._button(panel, self.confirm_box, "label_no", lambda _: self._answer(False))
-        main.Add(self.confirm_box, 0)
-
-        self.conversation = self._labelled(
-            panel, main, self.msg("label_conversation"), wx.ListBox(panel, size=(-1, 180))
+        self.confirm_text = self._role(
+            wx.StaticText(ask, label=self.msg("label_confirm_hint")), "label"
         )
+        self.confirm_box.Add(self.confirm_text, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 10)
+        self.yes = self._button(
+            ask, self.confirm_box, "label_yes", lambda _: self._answer(True), "primary"
+        )
+        self.no = self._button(ask, self.confirm_box, "label_no", lambda _: self._answer(False))
+        inner.Add(self.confirm_box, 0, wx.TOP, GAP)
 
-        box = wx.StaticBoxSizer(wx.VERTICAL, panel, self.msg("label_settings"))
-        self.settings_box = box.GetStaticBox()
-        # Names first: they are the settings people look for, so they are never at the bottom.
+        # The conversation, newest at the bottom.
+        talk, inner = self._card(panel, main, self.msg("label_conversation"))
+        # D59: read-only text that wraps, so long replies stay inside the window (a list box
+        # cannot wrap). Screen readers read it line by line with the arrow keys.
+        log_box = wx.TextCtrl(
+            talk,
+            size=(-1, 220),
+            style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_WORDWRAP | wx.BORDER_NONE,
+        )
+        self.conversation = log_box
+        log_box.SetName(self.msg("label_conversation"))
+        inner.Add(log_box, 1, wx.EXPAND)
+
+        # Settings. Names first: they are the settings people look for.
+        card, inner = self._card(panel, main, self.msg("label_settings"))
+        self.settings_box = card
         profile = self.assistant.profile
-        self.client_name = self._labelled(
-            self.settings_box,
-            box,
-            self.msg("label_client_name"),
-            wx.TextCtrl(self.settings_box, value=profile.client_name),
-        )
-        self.assistant_name = self._labelled(
-            self.settings_box,
-            box,
-            self.msg("label_assistant_name"),
-            wx.TextCtrl(self.settings_box, value=profile.assistant_name),
-        )
-        self._button(self.settings_box, box, "label_save_names", self._on_save_names)
-        self.large = self._check(box, "label_large_text", ("ui", "large_text"))
-        self.contrast = self._check(box, "label_high_contrast", ("ui", "high_contrast"))
-        self.wake = self._check(box, "label_wake", ("activation", "wake_enabled"))
-        self.login = self._check(box, "label_login", ("app", "start_with_login"))
-        self.rate = self._spin(box, "label_rate", 50, 200, "rate")
-        self.volume = self._spin(box, "label_volume", 20, 100, "volume")
-        main.Add(box, 0, wx.EXPAND | wx.ALL, 8)
+        names = wx.FlexGridSizer(cols=2, hgap=14, vgap=0)
+        names.AddGrowableCol(0, 1)
+        names.AddGrowableCol(1, 1)
 
-        self.version = wx.StaticText(panel, label=f"{self.msg('app_title')} {__version__}")
-        main.Add(self.version, 0, wx.ALL, 8)
+        def name_field(key: str, value: str) -> Any:
+            column = wx.BoxSizer(wx.VERTICAL)
+            names.Add(column, 1, wx.EXPAND)
+            return self._labelled(
+                card, column, self.msg(key), lambda: wx.TextCtrl(card, value=value)
+            )
+
+        self.client_name = name_field("label_client_name", profile.client_name)
+        self.assistant_name = name_field("label_assistant_name", profile.assistant_name)
+        inner.Add(names, 0, wx.EXPAND)
+        save = wx.BoxSizer(wx.HORIZONTAL)
+        self._button(card, save, "label_save_names", self._on_save_names)
+        inner.Add(save, 0, wx.BOTTOM, GAP + 4)
+        checks = wx.FlexGridSizer(cols=2, hgap=14, vgap=10)
+        checks.AddGrowableCol(0, 1)
+        checks.AddGrowableCol(1, 1)
+        self.large = self._check(checks, "label_large_text", ("ui", "large_text"))
+        self.contrast = self._check(checks, "label_high_contrast", ("ui", "high_contrast"))
+        self.wake = self._check(checks, "label_wake", ("activation", "wake_enabled"))
+        self.login = self._check(checks, "label_login", ("app", "start_with_login"))
+        inner.Add(checks, 0, wx.EXPAND | wx.BOTTOM, GAP + 4)
+        spins = wx.FlexGridSizer(cols=2, hgap=14, vgap=0)
+        spins.AddGrowableCol(0, 1)
+        spins.AddGrowableCol(1, 1)
+        self.rate = self._spin(spins, "label_rate", 50, 200, "rate")
+        self.volume = self._spin(spins, "label_volume", 20, 100, "volume")
+        inner.Add(spins, 0, wx.EXPAND)
+
+        self.version = self._role(
+            wx.StaticText(panel, label=f"{self.msg('app_title')} {__version__}"), "muted"
+        )
+        main.Add(self.version, 0, wx.LEFT | wx.BOTTOM, 16)
         panel.SetSizer(main)
         # Scrolls when the screen is shorter than the window (or text is large); the focused
         # control is scrolled into view as Tab moves through the window.
@@ -144,26 +225,26 @@ class MainWindow(wx.Frame):
         self._show_confirm(False)
         self.input.SetFocus()
 
-    def _check(self, box: Any, key: str, setting: tuple[str, str]) -> Any:
+    def _check(self, grid: Any, key: str, setting: tuple[str, str]) -> Any:
         check = wx.CheckBox(self.settings_box, label=self.msg(key))
         check.SetName(self.msg(key))
         check.Bind(wx.EVT_CHECKBOX, lambda event: self._save(*setting, event.IsChecked()))
-        box.Add(check, 0, wx.ALL, 6)
+        grid.Add(check, 0, wx.EXPAND)
         return check
 
-    def _spin(self, box: Any, key: str, low: int, high: int, field: str) -> Any:
-        row = wx.BoxSizer(wx.HORIZONTAL)
-        row.Add(
-            wx.StaticText(self.settings_box, label=self.msg(key)), 0, wx.ALIGN_CENTER | wx.ALL, 6
+    def _spin(self, grid: Any, key: str, low: int, high: int, field: str) -> Any:
+        column = wx.BoxSizer(wx.VERTICAL)
+        spin = self._labelled(
+            self.settings_box,
+            column,
+            self.msg(key),
+            lambda: wx.SpinCtrl(self.settings_box, min=low, max=high, initial=100),
         )
-        spin = wx.SpinCtrl(self.settings_box, min=low, max=high, initial=100)
-        spin.SetName(self.msg(key))
         spin.Bind(
             wx.EVT_SPINCTRL,
             lambda event: self._save("speech_output", field, round(event.GetPosition() / 100, 2)),
         )
-        row.Add(spin, 0, wx.ALL, 6)
-        box.Add(row, 0)
+        grid.Add(column, 1, wx.EXPAND)
         return spin
 
     # ---- events --------------------------------------------------------------------------------
@@ -193,33 +274,78 @@ class MainWindow(wx.Frame):
                 self.volume.SetValue(round(config.speech_output.volume * 100))
         finally:
             self._building = False
-        theme = theme_for(config.ui.large_text, config.ui.high_contrast)
+        theme = theme_for(config.ui.large_text, config.ui.high_contrast, windows_high_contrast())
         if theme != self._theme:
             self.apply_theme(theme)
 
     def apply_theme(self, theme: Theme) -> None:
         self._theme = theme
-        font = wx.Font(wx.FontInfo(theme.points).FaceName("Segoe UI"))
-        fg = wx.Colour(*theme.foreground) if theme.foreground else wx.NullColour
-        bg = wx.Colour(*theme.background) if theme.background else wx.NullColour
+        points = theme.points
+        body = wx.Font(wx.FontInfo(points).FaceName("Segoe UI"))
+        fonts = {
+            "title": wx.Font(wx.FontInfo(points + 6).FaceName("Segoe UI Semibold")),
+            "heading": wx.Font(wx.FontInfo(points + 2).FaceName("Segoe UI Semibold")),
+            "label": wx.Font(wx.FontInfo(points).FaceName("Segoe UI Semibold")),
+            "primary": wx.Font(wx.FontInfo(points).FaceName("Segoe UI Semibold")),
+        }
+        palette = theme.palette
+        button_height = round(theme.pixels * 2.3)
 
-        def paint(window: Any) -> None:
-            window.SetFont(font)
+        def colours(role: str, inherited: str) -> tuple[Any, Any]:
+            """(foreground, background) for a window, or Windows' own colours."""
+            if palette is None:
+                return wx.NullColour, wx.NullColour
+            c = wx.Colour
+            if role == "primary":
+                return c(*palette.accent_text), c(*palette.accent)
+            if role == "button":
+                if palette is not HIGH_CONTRAST_PALETTE:
+                    return wx.NullColour, wx.NullColour  # the native Windows button
+                return c(*palette.text), c(*palette.card)
+            if inherited == "header":
+                return c(*palette.header_text), c(*palette.header)
+            if role in ("page", "card"):
+                return c(*palette.text), c(*palette.page)
+            if role == "muted":
+                return c(*palette.muted), c(*palette.page)
+            return c(*palette.text), c(*palette.card)  # inside a card
+
+        def paint(window: Any, inherited: str) -> None:
+            role = getattr(window, "ca_role", "")
+            area = "header" if role == "header" else inherited
+            window.SetFont(fonts.get(role, body))
+            fg, bg = colours(role, area)
             window.SetForegroundColour(fg)
             window.SetBackgroundColour(bg)
+            if isinstance(window, Card):
+                window.colours = (
+                    None if palette is None else (palette.page, palette.card, palette.border)
+                )
+            if isinstance(window, wx.Button):
+                window.SetMinSize(wx.Size(max(96, window.GetBestSize().width + 16), button_height))
             for child in window.GetChildren():
-                paint(child)
+                paint(child, area)
 
-        paint(self)
+        paint(self, "")
+        self._show_light(self.assistant.state)
         self.panel.Layout()
         self.panel.FitInside()  # update the scroll range
         self.Refresh()
+
+    def _show_light(self, state: State) -> None:
+        """The coloured light beside the status text. The text says the same in words."""
+        palette = self._theme.palette if self._theme else None
+        back = palette.header if palette else wx.SystemSettings.GetColour(wx.SYS_COLOUR_BTNFACE)
+        ring = palette.header_text if palette else (255, 255, 255)
+        self.light.SetBitmap(_light(LIGHT_COLOURS.get(state, (150, 150, 150)), back, ring))
 
     def _on_state(self, state: State) -> None:
         if not self:  # the window was closed while the event was on its way
             return
         self.status.SetLabel(status_text(self.assistant))
         announce_change(self.status.GetHandle())
+        self._show_light(state)
+        self.header.Layout()
         self.pause_button.SetLabel(
             self.msg("label_resume" if state is State.PAUSED else "label_pause")
         )
@@ -242,8 +368,10 @@ class MainWindow(wx.Frame):
     def _on_message(self, role: str, text: str) -> None:
         if not self:
             return
-        self.conversation.Append(conversation_line(self.assistant, role, text))
-        self.conversation.EnsureVisible(self.conversation.GetCount() - 1)
+        line = conversation_line(self.assistant, role, text)
+        box = self.conversation
+        box.AppendText(("\n" if box.GetLastPosition() else "") + line)
+        box.ShowPosition(box.GetLastPosition())  # newest at the bottom, in view
 
     def _on_send(self, _: Any) -> None:
         text = self.input.GetValue().strip()
@@ -325,6 +453,67 @@ class MainWindow(wx.Frame):
             self.tray.stop()
         self.Destroy()
         wx.GetApp().ExitMainLoop()
+
+
+GAP = 12  # space between groups of controls
+LIGHT = 14  # status light size in pixels
+LIGHT_COLOURS: dict[State, tuple[int, int, int]] = {
+    State.IDLE: (76, 200, 120),  # ready: green
+    State.LISTENING: (255, 92, 92),  # listening: red, like a recording light
+    State.THINKING: (255, 193, 7),
+    State.CONFIRMING: (255, 193, 7),
+    State.ACTING: (255, 193, 7),
+    State.SPEAKING: (110, 190, 255),
+    State.PAUSED: (170, 170, 170),
+    State.STOPPED: (120, 120, 120),
+}
+
+
+class Card(wx.Panel):
+    """A panel drawn as a rounded white card on the page colour. Decoration only."""
+
+    def __init__(self, parent: Any) -> None:
+        super().__init__(parent)
+        self.ca_role = "card"
+        self.colours: tuple[Any, Any, Any] | None = None  # page, card, border
+        self.Bind(wx.EVT_PAINT, self._on_paint)
+        self.Bind(wx.EVT_SIZE, self._on_size)
+
+    def _on_size(self, event: Any) -> None:
+        self.Refresh()
+        event.Skip()
+
+    def _on_paint(self, _: Any) -> None:
+        dc = wx.PaintDC(self)
+        if self.colours is None:
+            return
+        page, card, border = self.colours
+        dc.SetBackground(wx.Brush(wx.Colour(*page)))
+        dc.Clear()
+        gc = wx.GraphicsContext.Create(dc)
+        size = self.GetClientSize()
+        width, height = size.width, size.height
+        gc.SetBrush(wx.Brush(wx.Colour(*card)))
+        gc.SetPen(wx.Pen(wx.Colour(*border), 1))
+        gc.DrawRoundedRectangle(0.5, 0.5, width - 1, height - 1, 10)
+
+
+def _bitmap(image: Any) -> Any:
+    """A wx bitmap from a Pillow RGBA image."""
+    return wx.Bitmap.FromBufferRGBA(image.width, image.height, image.tobytes())
+
+
+def _light(colour: tuple[int, int, int], back: Any, ring: Any) -> Any:
+    from PIL import Image, ImageDraw
+
+    scale = 4
+    size = LIGHT * scale
+    background = tuple(back[:3]) if not isinstance(back, wx.Colour) else back.Get()[:3]
+    image = Image.new("RGBA", (size, size), (*background, 255))
+    draw = ImageDraw.Draw(image)
+    draw.ellipse((0, 0, size - 1, size - 1), fill=(*tuple(ring[:3]), 255))
+    draw.ellipse((scale * 2, scale * 2, size - 1 - scale * 2, size - 1 - scale * 2), fill=colour)
+    return _bitmap(image.resize((LIGHT, LIGHT), Image.Resampling.LANCZOS))
 
 
 def login_command() -> str:

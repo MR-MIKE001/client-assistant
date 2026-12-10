@@ -29,6 +29,28 @@ def test_high_contrast_is_at_least_7_to_1() -> None:
     assert contrast_ratio(theme.foreground, theme.background) >= 7
 
 
+def test_every_text_colour_is_readable() -> None:
+    """D58: each text colour meets WCAG AA (4.5:1) on its background; 7:1 in high contrast."""
+    from assistant.ui.theme import HIGH_CONTRAST_PALETTE, NORMAL_PALETTE
+
+    for palette, least in ((NORMAL_PALETTE, 4.5), (HIGH_CONTRAST_PALETTE, 7.0)):
+        pairs = [
+            (palette.text, palette.card),
+            (palette.text, palette.page),
+            (palette.muted, palette.card),
+            (palette.muted, palette.page),
+            (palette.header_text, palette.header),
+            (palette.accent_text, palette.accent),
+        ]
+        for text, back in pairs:
+            assert contrast_ratio(text, back) >= least, (text, back)
+
+
+def test_windows_high_contrast_keeps_its_colours() -> None:
+    theme = theme_for(large_text=True, high_contrast=False, system_contrast=True)
+    assert theme.palette is None and theme.foreground is None and theme.pixels >= 18
+
+
 def test_contrast_formula() -> None:
     assert round(contrast_ratio((255, 255, 255), (0, 0, 0)), 1) == 21.0
     assert round(contrast_ratio((119, 119, 119), (255, 255, 255)), 2) == 4.48
@@ -99,7 +121,8 @@ def interactive(frame: Any) -> list[Any]:
     def walk(widget: Any) -> None:
         for child in widget.GetChildren():
             if isinstance(child, wx.Control) and not isinstance(
-                child, wx.StaticText | wx.StaticBox
+                child,
+                wx.StaticText | wx.StaticBox | wx.StaticBitmap,  # decoration
             ):
                 found.append(child)
             walk(child)
@@ -141,14 +164,25 @@ def test_tab_reaches_every_control(window: Any) -> None:
 def test_typed_request_and_reply_are_shown(window: Any, speaker: Any) -> None:
     window.input.SetValue("open Documents")
     window._on_send(None)
-    pump(lambda: window.conversation.GetCount() == 2, timeout=3)
-    assert window.conversation.GetStrings() == [
+    pump(lambda: len(window.conversation.GetValue().splitlines()) == 2, timeout=3)
+    assert window.conversation.GetValue().splitlines() == [
         "You: open Documents",
         "Assistant: Done. I have opened the Documents folder.",
     ]
     assert speaker.spoken == [
         "Done. I have opened the Documents folder."
     ]  # the same wording is spoken
+
+
+def test_long_replies_wrap_inside_the_window(window: Any) -> None:
+    """D59: a long reply wraps onto more lines instead of running past the window's edge."""
+    long_reply = "I can open your folders, websites, apps, documents, songs and pictures. " * 4
+    window._on_message("assistant", long_reply.strip())
+    pump()
+    box = window.conversation
+    assert box.GetValue().count("\n") == 0  # one message is one line of text...
+    assert box.GetNumberOfLines() > 1  # ...shown on several lines
+    assert box.GetBestSize().width <= window.GetClientSize().width
 
 
 def test_status_line_follows_the_state(window: Any, assistant: Assistant) -> None:

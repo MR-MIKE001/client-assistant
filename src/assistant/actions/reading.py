@@ -1,8 +1,8 @@
 """D56: the words of a document, read aloud a part at a time.
 
 Only reads. Text files are decoded; Word (.docx) and OpenDocument (.odt) files are zip archives
-whose text is taken from their XML; .rtf has its formatting codes removed. Nothing is run and
-nothing is written.
+whose text is taken from their XML; .rtf has its formatting codes removed; PDF text is taken
+with pypdf (D62). Nothing is run and nothing is written.
 """
 
 from __future__ import annotations
@@ -42,6 +42,8 @@ def extract_text(path: Path) -> str:
             text = _xml_text(path, "content.xml", r"</text:p>|</text:h>|<text:line-break/>")
         elif suffix == ".rtf":
             text = _rtf_text(_decode(path.read_bytes()))
+        elif suffix == ".pdf":
+            text = _pdf_text(path)
         else:
             raise Unreadable(suffix)
     except (OSError, zipfile.BadZipFile, KeyError, UnicodeError) as exc:
@@ -71,6 +73,34 @@ def _xml_text(path: Path, member: str, breaks: str) -> str:
         xml = archive.read(member).decode("utf-8", errors="replace")
     xml = re.sub(breaks, "\n", xml)
     return html.unescape(re.sub(r"<[^>]+>", "", xml))
+
+
+MAX_PDF_PAGES = 300
+
+
+def _pdf_text(path: Path) -> str:
+    """D62: the text of a PDF, page by page. A scanned PDF (pictures of pages) has none."""
+    from pypdf import PdfReader
+
+    try:
+        reader = PdfReader(str(path))
+        if reader.is_encrypted and not reader.decrypt(""):
+            raise Unreadable("locked with a password")
+        pages: list[str] = []
+        size = 0
+        for page in reader.pages[:MAX_PDF_PAGES]:
+            words = page.extract_text() or ""
+            pages.append(words)
+            size += len(words)
+            if size > MAX_TEXT_CHARS:
+                break
+    except Unreadable:
+        raise
+    except Exception as exc:  # pypdf raises many kinds for damaged files
+        raise Unreadable(str(exc)) from exc
+    # PDF lines end at the page edge, not at the end of a sentence: join them back up.
+    text = "\n".join(pages)
+    return re.sub(r"(?<![.:;!?])\n(?=[a-z])", " ", text)
 
 
 def _rtf_text(rtf: str) -> str:

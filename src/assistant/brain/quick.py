@@ -18,14 +18,18 @@ from assistant.brain.schemas import (
     AdjustSpeech,
     CreateFile,
     CreateFolder,
+    EditorKey,
     Intent,
     OpenApp,
     OpenFile,
     OpenFolder,
     OpenUrl,
     ReadFile,
+    ReadPage,
     Reserved,
     Simple,
+    TypeText,
+    WriteText,
 )
 from assistant.config import Allowlist
 
@@ -130,7 +134,9 @@ def grounded(intent: Intent, text: str) -> bool:
     examples it was given. An open action runs only when its site, app or folder was said.
     """
     said = _spoken_form(text)
-    if isinstance(intent, OpenUrl):
+    if isinstance(intent, ReadPage) and not intent.url:
+        return True  # the page or document opened last; the policy checks it again
+    if isinstance(intent, OpenUrl | ReadPage):
         if intent.url.casefold() in text.casefold():
             return True  # said exactly; the policy decides whether it may open
         host = re.sub(r"^[a-z][a-z0-9+.\-]*://", "", intent.url.casefold())
@@ -165,6 +171,10 @@ def grounded(intent: Intent, text: str) -> bool:
             and bool(intent.text.strip())
             and _said_all(intent.text, said)
         )
+    if isinstance(intent, TypeText):  # D61: only the person's own words are typed
+        return bool(intent.text.strip()) and _said_all(intent.text, said)
+    if isinstance(intent, WriteText):
+        return _said_any(intent.topic, said)
     return True
 
 
@@ -187,7 +197,7 @@ def keep_said_words(intent: Intent, text: str) -> Intent:
     the file name as its contents. Words that were not said are dropped here, before the
     grounding check, so the read-back is exactly what was said.
     """
-    if not isinstance(intent, AddText | CreateFile) or not intent.text:
+    if not isinstance(intent, AddText | CreateFile | TypeText) or not intent.text:
         return intent
     heard = set(re.findall(r"[a-z0-9']+", _spoken_form(text)))
     kept = [w for w in intent.text.split() if set(re.findall(r"[a-z0-9']+", w.casefold())) <= heard]
@@ -228,6 +238,47 @@ _RESERVED_WORDS: tuple[tuple[str, str], ...] = (
 )
 
 
+# ---- D61: typing into the open editor ------------------------------------------------------
+_EDITOR_KEYS: dict[str, set[str]] = {
+    "new_line": {"new line", "next line", "press enter", "enter", "new paragraph", "line break"},
+    "undo": {"undo", "undo that", "undo it", "undo the last change", "undo the change"},
+    "redo": {"redo", "redo that", "redo it"},
+    "save": {"save", "save it", "save this", "save that", "save the file", "save the document",
+             "save my file", "save my document", "save the changes", "save changes",
+             "save the work", "save my work"},
+    "delete_word": {"delete the last word", "delete last word", "delete that word",
+                    "delete the word", "remove the last word", "backspace", "delete word"},
+}  # fmt: skip
+_EDITOR_NAMES = r"notepad|note pad|wordpad|word pad|word|document|file|page|editor"
+# "help me type the 26 states in Nigeria": the assistant writes it (asks before typing).
+_WRITE_FOR_HELP = re.compile(
+    r"^(?:please )?(?:can you |could you |would you )?(?:please )?help me (?:to )?"
+    r"(?:type|write|draft|compose|list|make)(?: out| down| up)? (.+)$",
+    re.I,
+)
+_WRITE_FOR = re.compile(
+    r"^(?:please )?(?:can you |could you |would you )?(?:please )?"
+    r"(?:write|draft|compose|type|make)(?: out| up)?(?: me| for me)? ((?:a|an) "
+    r"(?:(?:short|long|little|small|nice|formal|simple|polite|brief|kind) )*"
+    r"(?:letter|note|poem|story|list|message|email|e-mail|paragraph|essay|speech|prayer|"
+    r"summary|report|reply|application|cv|recipe|plan|shopping list|to-do list|todo list|"
+    r"invitation|announcement|thank you note|birthday message|card)\b.*)$",
+    re.I,
+)
+_WRITE_LIST = re.compile(
+    r"^(?:please )?(?:can you |could you )?(?:type|write|list)(?: out| down)?(?: for me)? "
+    r"((?:all )?the \d+ .+|(?:a )?list of .+|all the .+)$",
+    re.I,
+)
+# "type I am a boy", "in the notepad type, I am a boy", "write hello world"
+_DICTATE = re.compile(
+    rf"^(?:please )?(?:(?:in|into|on) (?:the |my |this )?(?P<where>{_EDITOR_NAMES})[ ,]+)?"
+    r"(?:please )?(?:can you )?(?:type|write down|write|put down|enter|dictate)"
+    rf"(?:(?: in| into| on) (?:the |my |this )?(?P<where2>{_EDITOR_NAMES}))?"
+    r"(?: this| the following| that)?[ ,:]+(?!(?:in|into|on|inside)\b)(?P<text>.+)$",
+    re.I,
+)
+
 # D48: "edit my shopping list", "open the budget document"
 _EDIT = re.compile(r"^(?:please )?(?:edit|write in|type in|work on) (?:the |my )?(.+?)$", re.I)
 _KIND_WORDS = r"(?:file|document|doc|picture|photo|image|pic|song|music|video|track|movie)"
@@ -255,6 +306,36 @@ _PLAY = re.compile(
     re.I,
 )
 # D56: "read my shopping list", "read the letter to the bank to me"
+# D62: websites read aloud and described. "the page" is the one opened last.
+_PAGE = r"(?:web ?page|web ?site|page|site|article)"
+_POLITE = r"^(?:please )?(?:can you |could you |will you |would you )?"
+_READ_PAGE = re.compile(
+    _POLITE
+    + r"read(?: out| me| to me)?(?: (?:the|this|that|my))? "
+    + _PAGE
+    + r"(?: to me| for me| out loud| aloud| out)?$",
+    re.I,
+)
+_READ_IT = re.compile(
+    _POLITE + r"read (?:it|this|that)(?: out)?(?: to me| for me| out loud| aloud)?(?: please)?$",
+    re.I,
+)
+_DESCRIBE_PAGE = re.compile(
+    _POLITE + r"(?:(?:describe|summari[sz]e|explain)(?: (?:the|this|that|it))?(?: " + _PAGE + r")?"
+    r"|tell me (?:about|what is on) (?:the|this|that|it)(?: " + _PAGE + r")?"
+    r"|what(?: is|'s| are) (?:on|in) (?:the|this|that|it)(?: " + _PAGE + r")?"
+    r"|what does (?:the|this|that|it)(?: " + _PAGE + r")? (?:say|show|have)"
+    r"|what is (?:the|this|that) " + _PAGE + r" about)"
+    r"(?: to me| for me)?$",
+    re.I,
+)
+_SITE_ACTION = re.compile(
+    _POLITE
+    + r"(read|describe)(?: out| me| to me)?(?: the)?(?: (?:web ?site|web ?page|site|page))? "
+    r"([a-z][a-z+.\-]*://\S+|[\w\-]+(?:\.[\w\-]+)+(?:/\S*)?)(?: to me| for me| out loud| aloud)?$",
+    re.I,
+)
+
 _READ = re.compile(
     r"^(?:please )?(?:can you )?read(?: out| me| to me)? (?:the |my )?(.+?)"
     r"(?: (?:file|document|doc))?(?: to me| for me| out loud| aloud| out)?$",
@@ -322,11 +403,38 @@ class RuleIntentSource:
                 r"^(?:please )?open (?:my |the )?(\w+)(?: folder)?$", text.strip(" .!?"), re.I
             )
             return intent if plain and plain.group(1).casefold() in roots else None
-        if isinstance(intent, OpenFile | CreateFolder | CreateFile | AddText | ReadFile):
+        if isinstance(
+            intent,
+            OpenFile
+            | CreateFolder
+            | CreateFile
+            | AddText
+            | ReadFile
+            | TypeText
+            | WriteText
+            | EditorKey,
+        ):
             return intent  # the policy checks the place and the name; writing asks first
         if isinstance(intent, Reserved | OpenUrl):
             return None
         return intent if intent.action != "unknown" else None
+
+    def _page(self, text: str) -> ReadPage | None:
+        """D62: "read the page", "describe this site", "read bbc.co.uk", "read it"."""
+        if not self._allow.websites.enabled and not self._allow.files.enabled:
+            return None
+        if _READ_PAGE.match(text) or _READ_IT.match(text):
+            return ReadPage(action="read_page")
+        if _DESCRIBE_PAGE.match(text):
+            return ReadPage(action="describe_page")
+        site = _SITE_ACTION.match(text)
+        if site:
+            url = site.group(2)
+            if not re.match(r"^[a-z][a-z0-9+.\-]*:", url, re.I):
+                url = f"https://{url}"
+            action = "read_page" if site.group(1).casefold() == "read" else "describe_page"
+            return ReadPage.model_validate({"action": action, "url": url})
+        return None
 
     def _root(self, where: str) -> str:
         """ "in Documents" names a root; "in Invoices" is a folder inside the first root."""
@@ -340,19 +448,41 @@ class RuleIntentSource:
             parts = parts[1:]
         return "\\".join([*parts, name] if name else parts)
 
+    def _typing(self, text: str) -> Intent | None:
+        """D61: editing keys, writing for the person, and their words typed into the editor."""
+        if not self._allow.typing.enabled:
+            return None
+        words = normalise(text)
+        for key, phrases in _EDITOR_KEYS.items():
+            if words in phrases:
+                return EditorKey.model_validate({"action": "editor_key", "key": key})
+        wanted = _WRITE_FOR_HELP.match(text) or _WRITE_FOR.match(text) or _WRITE_LIST.match(text)
+        if wanted:
+            return WriteText(action="write_text", topic=wanted.group(1).strip())
+        if _ADD_TEXT.match(text):
+            return None  # "put tomatoes on my shopping list": a line added to that file
+        said = _DICTATE.match(text)
+        if said:
+            where = (said.group("where") or said.group("where2") or "").strip()
+            return TypeText(action="type_text", name=where, text=said.group("text").strip())
+        return None
+
     def _parse(self, text: str) -> Intent:
+        typed = self._typing(text)
+        if typed is not None:
+            return typed
         lowered = text.lower()
         for pattern, action in _RESERVED_WORDS:
             if re.search(pattern, lowered):
                 return Reserved.model_validate({"action": action})
         files = self._allow.files
-        made = _NEW_FOLDER.match(text)
+        made = _NEW_FOLDER.match(without_here(text))
         if made and files.create:
             name, where = made.group(1).strip(), (made.group(2) or "").strip()
             return CreateFolder(
                 action="create_folder", root=self._root(where), subpath=self._inside(where, name)
             )
-        made = _NEW_FILE.match(text)
+        made = _NEW_FILE.match(without_here(text))
         if made and files.create:
             name, where = made.group(1).strip(), (made.group(2) or "").strip()
             words = (made.group(3) or "").strip()
@@ -368,6 +498,9 @@ class RuleIntentSource:
             return AddText(
                 action="add_text", name=added.group(2).strip(), text=added.group(1).strip()
             )
+        page = self._page(text)
+        if page is not None:
+            return page
         reading = _READ.match(text)
         if reading and files.enabled and normalise(text) not in _READ_MORE:
             return ReadFile(action="read_file", name=reading.group(1).strip())
@@ -495,6 +628,40 @@ def sounds_like(said: str, name: str) -> bool:
     return bool(said) and _sound_key(said) == _sound_key(name)
 
 
+# D59: said while the assistant is talking, these make it stop and listen.
+_QUIET = frozenset({
+    "stop", "stop it", "stop now", "stop talking", "please stop", "stop please", "ok stop",
+    "okay stop", "be quiet", "quiet", "shut up", "enough", "that's enough", "thats enough",
+    "wait", "hold on", "cancel", "stop stop",
+})  # fmt: skip
+
+
+def interruption(text: str, assistant_name: str, speaking: str) -> bool:
+    """Whether ``text``, heard while the assistant says ``speaking``, asks it to stop.
+
+    Only a short stop phrase, with or without the name, or the name alone counts. What the
+    microphone hears of the assistant's own voice is ignored: words it is saying right now, such
+    as "say read more to go on, or stop", never stop it.
+    """
+    words = re.sub(r"[^a-z' ]", " ", text.casefold()).split()
+    if not words or len(words) > 4:
+        return False
+    said = " ".join(re.sub(r"[^a-z' ]", " ", speaking.casefold()).split())
+    name = re.sub(r"[^a-z' ]", "", assistant_name.casefold())
+    rest = [
+        w for w in words if not (name and (w == name or (len(name) <= 5 and sounds_like(w, name))))
+    ]
+    had_name = len(rest) < len(words)
+    phrase = " ".join(rest)
+    if not phrase:  # the name alone, unless it is the assistant saying its own name
+        return had_name and not re.search(rf"\b{re.escape(name)}\b", said)
+    if phrase not in _QUIET:
+        return False
+    # Echo: the same words are in what is being said ("..., or stop."). Then only "bot, stop"
+    # (with the name) counts, which the assistant never says itself.
+    return had_name or not re.search(rf"\b{re.escape(phrase)}\b", said)
+
+
 def small_talk(text: str, assistant_name: str = "") -> str | None:
     """The message key for a question about the assistant itself, or None (D44, D54).
 
@@ -543,3 +710,19 @@ def name_change(text: str) -> tuple[str, str] | None:
             return None
         return who, " ".join(part.capitalize() for part in parts)
     return None
+
+
+# D61: "make a folder called receipts here": the place is the folder opened last.
+_HERE = re.compile(
+    r"[ ,]+(?:here|(?:in|inside|into) (?:here|this folder|the folder|that folder|it|there"
+    r"|the open folder))$",
+    re.I,
+)
+
+
+def says_here(text: str) -> bool:
+    return bool(_HERE.search(text.strip().rstrip(".!?")))
+
+
+def without_here(text: str) -> str:
+    return _HERE.sub("", text.strip().rstrip(".!?"))

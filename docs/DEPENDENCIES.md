@@ -34,6 +34,7 @@ covered by that licence.
 |---|---|---|---|
 | pydantic | 2.14.4 | MIT | Intents and configuration |
 | PyYAML | 6.0.4 | MIT | Configuration files |
+| pypdf | 7.2.0 | BSD-3-Clause | Text of PDF documents read aloud (D62); pure Python, nothing in the PDF is run |
 | llama-cpp-python | 0.3.38 | MIT | Language model bindings. Its own DLLs are **not** used: they crash on older CPUs (illegal instruction on an i5-6200U). The llama.cpp `b12651` runtime above is used instead. |
 | faster-whisper | 1.2.1 | MIT | Speech to text |
 | ctranslate2 | 4.9.1 | MIT | Whisper inference (brings Intel OpenMP, which is why the model runs in its own process) |

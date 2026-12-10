@@ -15,6 +15,7 @@ dependencies = [
     "pystray==0.19.5",
     "pillow>=11",
     "wxpython==4.3.2",
+    "pypdf>=7.2.0",
 ]
 
 [project.scripts]

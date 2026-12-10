@@ -10,6 +10,7 @@ import logging
 import queue
 import re
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -20,7 +21,16 @@ from assistant.actions.reading import Reader
 from assistant.actions.registry import ActionContext, Registry, build_registry
 from assistant.brain import quick
 from assistant.brain.quick import IntentSource
-from assistant.brain.schemas import UNKNOWN, Answer, Intent, Simple
+from assistant.brain.schemas import (
+    UNKNOWN,
+    Answer,
+    CreateFile,
+    CreateFolder,
+    Intent,
+    Simple,
+    TypeText,
+    WriteText,
+)
 from assistant.config import (
     RATE_MAX,
     RATE_MIN,
@@ -54,10 +64,16 @@ _OPEN_ACTIONS = frozenset(
         "create_file",
         "add_text",
         "read_file",
+        "read_page",
+        "describe_page",
+        "type_text",
+        "write_text",
     }
 )
+_WRITE_MAX = 2000  # D61: characters of written text typed at most
 # Below this transcription confidence, an action is read back before it runs.
 LOW_CONFIDENCE = 0.6
+LATE_ANSWER_S = 30.0  # D60: "yes" this soon after a question timed out asks it again
 # "[insert current date]", "{name}" and the like: template text a model filled in literally.
 _PLACEHOLDER = re.compile(r"\[[^\]]*\]|\{[^}]*\}|<[^>]*>")
 
@@ -163,6 +179,8 @@ class Assistant:
         self._worker: threading.Thread | None = None
         self._busy = threading.Lock()
         self._speak_lock = threading.Lock()
+        self.speaking_text = ""
+        self._late: tuple[str, str, float] | None = None  # D60: a question that timed out
         self._message_listeners: list[Callable[[str, str], None]] = []
         self._announcements: list[threading.Thread] = []
         self._profile_path = profile_path  # None: name changes are not saved (tests)
@@ -198,10 +216,13 @@ class Assistant:
         self._show("assistant", text)
         speech = self.store.get().speech_output
         with self._speak_lock:
+            self.speaking_text = text  # D59: to tell the assistant's own echo from "stop"
             try:
                 self.speaker.speak(text, speech.rate, speech.volume, speech.voice)
             except Exception:
                 log.exception("speech output failed")
+            finally:
+                self.speaking_text = ""
 
     @property
     def is_idle(self) -> bool:
@@ -211,6 +232,12 @@ class Assistant:
     @property
     def is_speaking(self) -> bool:
         return self._speak_lock.locked()
+
+    def interrupt(self, source: str) -> None:
+        """D59: "stop" said while the assistant talks: be quiet now, but stay on (not the kill
+        switch). A pending question stays pending, so a yes or no can still follow."""
+        self.speaker.cancel()
+        self.audit.write(event="interrupt", state=self.state.value, source=source, result="quiet")
 
     def announce(self, text: str) -> None:
         """Speak a notice from any thread without changing state."""
@@ -326,6 +353,13 @@ class Assistant:
                 )
                 self._say_async(self.messages.get("confirm_pending"))
             return True
+        late, self._late = self._late, None
+        if late and time.monotonic() - late[2] <= LATE_ANSWER_S and classify_answer(text):
+            # D60: "yes" just after the question timed out. Ask the same question again; the
+            # request is never done on a late answer alone.
+            self._show("you", text)
+            self._queue.put(Request(late[0], late[1], None))
+            return True
         if self.state in (State.PAUSED, State.STOPPED):
             self._show("you", text)
             if normalise(text) in quick.RESUME:
@@ -430,6 +464,8 @@ class Assistant:
             notes.append(self.messages.get("note_rest_ignored"))
         if intent.action == "open_url" and "http://" in text.casefold():
             notes.append(self.messages.get("note_https"))
+        if intent.action == "open_url" and self.policy.allowlist.websites.read_pages:
+            notes.append(self.messages.get("url_opened_read_tip"))  # D62
         return notes
 
     def _handle(self, text: str, source: str, confidence: float | None, epoch: int) -> str:
@@ -446,7 +482,7 @@ class Assistant:
             )
             intent: Intent = Answer(action="answer", text=reply)
         else:
-            intent = quick.keep_said_words(self._understand(text), text)
+            intent = self._place_said(quick.keep_said_words(self._understand(text), text), text)
         self.machine.check_stop(epoch)
 
         if isinstance(intent, Simple) and intent.action == "stop":
@@ -488,6 +524,8 @@ class Assistant:
                     intent, decision, asked = guess, guessed, True
                 else:
                     timed_out = outcome is ConfirmResult.TIMEOUT
+                    if timed_out:
+                        self._late = (text, source, time.monotonic())
                     key = "confirm_timeout" if timed_out else "guess_declined"
                     reply, result = self.messages.get(key), "cancelled"
                     self._audit_decision(text, source, guess, guessed, confirmation, result, None)
@@ -505,18 +543,32 @@ class Assistant:
         else:
             confirmed = True
             prompt = "" if asked else self._confirm_prompt(decision, confidence)
+            if isinstance(intent, WriteText):
+                written = self._write_for(intent, epoch)
+                if isinstance(written, str):
+                    self._audit_decision(text, source, intent, decision, None, "denied", None)
+                    self._reply(written, epoch)
+                    return written
+                decision, prompt = written
             if prompt:
                 outcome = self._confirm(prompt, epoch)
                 confirmation = outcome.value
                 confirmed = outcome is ConfirmResult.YES
             if not confirmed:
+                if confirmation == "timeout":
+                    self._late = (text, source, time.monotonic())
                 key = "confirm_timeout" if confirmation == "timeout" else "confirm_cancelled"
                 reply, result = self.messages.get(key), "cancelled"
             else:
                 try:
                     self.machine.to(State.ACTING, epoch)
+                    if intent.action in ("read_page", "describe_page") and isinstance(
+                        decision.target, str
+                    ):
+                        self._say_while_fetching(decision.display_name)
                     reply = self.registry.run(decision, self._context(epoch), confirmed=confirmed)
                     result = "ok"
+                    self._remember_place(decision)
                     reply = " ".join([reply, *self._notes(text, intent)]).strip()
                 except (Stopped, InvalidTransition):
                     result, error = "cancelled", "stopped before the action ran"
@@ -530,6 +582,77 @@ class Assistant:
         if reply:
             self._reply(reply, epoch)
         return reply
+
+    # ---- D61: the open folder, and writing for the person ----------------------------------
+
+    def _say_while_fetching(self, name: str) -> None:
+        """D62: a page can take seconds to arrive; say so while it downloads. Returns once the
+        words have started, so the answer is always spoken after them."""
+        waiting = self.messages.get("page_fetching", name=name)
+        thread = threading.Thread(
+            target=self.say, args=(waiting,), kwargs={"remember": False}, daemon=True
+        )
+        thread.start()
+        deadline = time.monotonic() + 2.0
+        while self.speaking_text != waiting and thread.is_alive() and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+    def _place_said(self, intent: Intent, text: str) -> Intent:
+        """A new folder or file goes where the person said. A root the model filled in by itself
+        ("Documents") is dropped, so it goes to the folder opened last, as "here" means."""
+        if not isinstance(intent, CreateFolder | CreateFile) or not intent.root:
+            return intent
+        if quick.says_here(text) or intent.root.casefold() not in text.casefold():
+            return intent.model_copy(update={"root": ""})
+        return intent
+
+    def _remember_place(self, decision: Decision) -> None:
+        """After a folder (or a file in one) is opened or made, "here" means that folder. After a
+        site or document is opened, "read it" means that one (D62)."""
+        from pathlib import Path
+
+        target = decision.target
+        action = decision.intent.action
+        if action in ("open_url", "read_page", "describe_page", "open_file", "create_file"):
+            if isinstance(target, str | Path):
+                self.policy.current = target  # D62: what "read it" and "the page" mean
+        elif action == "read_file" and isinstance(target, Path):
+            self.policy.current = target
+        if not isinstance(target, Path):
+            return
+        if action in ("open_folder", "create_folder"):
+            self.policy.here = target
+        elif action in ("open_file", "create_file"):
+            self.policy.here = target.parent
+
+    def _write_for(self, intent: WriteText, epoch: int) -> str | tuple[Decision, str]:
+        """Write the text asked for, then return (what to type, the question to ask first), or a
+        reply when there is nothing to type into or the text could not be written."""
+        from assistant.actions.editor import find_editor, window_name
+
+        window = find_editor(self._context(epoch))
+        if window is None:
+            return self.messages.get("no_editor")
+        self.say(self.messages.get("writing_now"), remember=False)
+        self.machine.check_stop(epoch)
+        write = getattr(self.intents, "write", None)
+        written = write(intent.topic) if write is not None else None
+        self.machine.check_stop(epoch)
+        text = _clean_written(written or "")
+        if not text:
+            return self.messages.get("write_failed")
+        typed = TypeText(action="type_text", text=text)
+        lines = [line for line in text.splitlines() if line.strip()]
+        count = f"{len(lines)} lines" if len(lines) > 1 else f"{len(text.split())} words"
+        start = " ".join(" ".join(lines[:3]).split()[:14])
+        prompt = self.messages.get(
+            "confirm_write",
+            client_name=self.profile.client_name,
+            lines=count,
+            start=start,
+            window=window_name(window),
+        )
+        return Decision(Outcome.CONFIRM, typed, 6, "confirm_write"), prompt
 
     def _audit_decision(
         self,
@@ -652,3 +775,24 @@ class Assistant:
         self.confirmer.begin()
         self.say(prompt)
         return self.confirmer.wait()
+
+
+def _clean_written(text: str) -> str:
+    """Model text made safe to type: no control characters, no markdown marks, no blank runs."""
+    lines: list[str] = []
+    for raw in text.replace("\r", "").split("\n"):
+        line = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", raw)
+        line = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s+", "", line)  # bullets and numbers
+        line = line.replace("**", "").replace("__", "").strip()
+        if line or (lines and lines[-1]):
+            lines.append(line)
+    # "Here are the 36 states in Nigeria:" is the model talking, not the text asked for.
+    while lines and re.match(r"^(?:here|sure|certainly|below|okay|ok)\b.*:$", lines[0], re.I):
+        lines.pop(0)
+    items = [i.strip().casefold() for i in re.split(r"[,\n]", "\n".join(lines)) if i.strip()]
+    if len(items) >= 6 and max(items.count(i) for i in set(items)) > max(3, len(items) * 0.3):
+        return ""  # it got stuck repeating itself ("Bida, Bida, Bida, ..."): nothing to type
+    cleaned = "\n".join(lines).strip()
+    if len(cleaned) > _WRITE_MAX:
+        cleaned = cleaned[:_WRITE_MAX].rsplit("\n", 1)[0]
+    return cleaned

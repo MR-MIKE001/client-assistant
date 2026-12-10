@@ -26,6 +26,7 @@ from assistant.brain.schemas import (
     AddText,
     CreateFile,
     CreateFolder,
+    EditorKey,
     Intent,
     IntentAdapter,
     OpenApp,
@@ -33,6 +34,9 @@ from assistant.brain.schemas import (
     OpenFolder,
     OpenUrl,
     ReadFile,
+    ReadPage,
+    TypeText,
+    WriteText,
 )
 from assistant.config import IMAGE_TYPES, READABLE_TYPES, WRITABLE_TYPES, Allowlist
 
@@ -50,6 +54,8 @@ RATE_LIMITED = frozenset(
         "create_file",
         "add_text",
         "read_file",
+        "read_page",
+        "describe_page",
     }
 )
 # D52: actions that write. They are always read back and need a yes; fixed in code, so no
@@ -193,6 +199,12 @@ class Policy:
         )
         self._clock = clock
         self._recent: deque[float] = deque()
+        # D61: the folder opened or made last; new folders and files go here when no place is
+        # said. Set by the assistant after it opens one; always checked against the roots again.
+        self.here: Path | None = None
+        # D62: the page or document opened last, for "read it" and "describe the page". Set by
+        # the assistant after it opens one; checked again, like any address or file, every time.
+        self.current: Path | str | None = None
 
     @property
     def allowlist(self) -> Allowlist:
@@ -244,6 +256,16 @@ class Policy:
             return self._step_add_text(intent)
         if isinstance(intent, ReadFile):
             return self._step_read(intent)
+        if isinstance(intent, ReadPage):
+            return self._step_page(intent)
+        if isinstance(intent, TypeText | WriteText | EditorKey):
+            # D61: only into an allowed editor; which window is found when it is done.
+            if not self._allowlist.typing.enabled:
+                raise _Deny(3, "deny_typing")
+            if isinstance(intent, TypeText) and (
+                not intent.text.strip() or _TYPE_CONTROL.search(intent.text)
+            ):
+                raise _Deny(3, "deny_typing")
         return None, ""
 
     def _step3_folder(self, intent: OpenFolder) -> tuple[Path, str]:
@@ -333,6 +355,14 @@ class Policy:
             parts = parts[1:]
         if not named and wanted:
             raise _Deny(3, "deny_folder")
+        if not named and self.here is not None:
+            # D61: no place said: the folder opened last ("make a folder here").
+            here = os.path.realpath(self.here)
+            for root in roots:
+                real = os.path.realpath(root.path)
+                if is_inside(here, real) and os.path.isdir(here):
+                    inside = Path(os.path.relpath(here, real)).parts
+                    return real, root.name, [p for p in inside if p != "."] + parts
         root = (named or roots)[0]
         return os.path.realpath(root.path), root.name, parts
 
@@ -388,6 +418,34 @@ class Policy:
         if found.suffix.lower() not in READABLE_TYPES:
             raise _Deny(3, "deny_read", name=name)
         return found, name
+
+    def _step_page(self, intent: ReadPage) -> tuple[Path | str, str]:
+        """D62: the page to read or describe, or, for "read it", the document opened last."""
+        current = self.current
+        url = intent.url.strip() or (current if isinstance(current, str) else "")
+        if not url:
+            if isinstance(current, Path) and intent.action == "read_page":
+                return self._current_document(current)
+            raise _Deny(3, "no_page")
+        if not self._allowlist.websites.read_pages:
+            raise _Deny(4, "deny_read_page")
+        try:
+            return check_url(url, self._allowlist)
+        except ValueError:
+            raise _Deny(4, "deny_url") from None
+
+    def _current_document(self, path: Path) -> tuple[Path, str]:
+        real = os.path.realpath(path)
+        roots = [os.path.realpath(root.path) for root in self._allowlist.folder_roots]
+        if (
+            not self._allowlist.files.enabled
+            or not os.path.isfile(real)
+            or not any(is_inside(real, root) for root in roots)
+        ):
+            raise _Deny(3, "no_page")
+        if Path(real).suffix.lower() not in READABLE_TYPES:
+            raise _Deny(3, "deny_read", name=Path(real).stem)
+        return Path(real), Path(real).stem
 
     def _documents(self) -> list[Path]:
         types = set(self._allowlist.files.types)
@@ -644,6 +702,7 @@ def _documents_in(root: Path, types: set[str], depth: int, limit: int) -> list[P
 
 # Line breaks and other control characters are never written into a file.
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_TYPE_CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f]")  # typed text may have line breaks only
 
 
 def _check_new_name(name: str) -> None:

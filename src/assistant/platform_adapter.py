@@ -12,8 +12,11 @@ import os
 import re
 import subprocess  # nosec
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
+
+from assistant.editor_typing import EditorWindow
 
 
 class Platform(Protocol):
@@ -26,6 +29,10 @@ class Platform(Protocol):
     def spawn_pipe(self, command: list[str]) -> subprocess.Popen[bytes]: ...
     def list_apps(self) -> list[tuple[str, str]]: ...
     def launch_app_id(self, app_id: str) -> None: ...
+    def editor_windows(self, editors: tuple[str, ...]) -> list[EditorWindow]: ...
+    def type_into(self, window: EditorWindow, text: str, at_end: bool = False) -> None: ...
+    def press_key(self, window: EditorWindow, key: str) -> None: ...
+    def fetch_page(self, url: str, check: Callable[[str], str]) -> tuple[str, str, bool]: ...
 
 
 # An app ID from Windows' app list: a package family name, a known-folder path or a name.
@@ -130,6 +137,29 @@ class WindowsPlatform:
             else:
                 with contextlib.suppress(FileNotFoundError):
                     winreg.DeleteValue(key, self._RUN_NAME)
+
+    # ---- D61: typing into the open editor --------------------------------------------------
+
+    def editor_windows(self, editors: tuple[str, ...]) -> list[EditorWindow]:
+        from assistant.editor_typing import editor_windows
+
+        return editor_windows(editors)
+
+    def type_into(self, window: EditorWindow, text: str, at_end: bool = False) -> None:
+        from assistant.editor_typing import type_into
+
+        type_into(window, text, at_end)
+
+    def press_key(self, window: EditorWindow, key: str) -> None:
+        from assistant.editor_typing import press
+
+        press(window, key)
+
+    def fetch_page(self, url: str, check: Callable[[str], str]) -> tuple[str, str, bool]:
+        """D62: download a page's text. ``check`` approves the address and every redirect."""
+        from assistant.webpage import fetch_page
+
+        return fetch_page(url, check)
 
 
 def get_platform() -> Platform:
