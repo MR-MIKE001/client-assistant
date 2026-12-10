@@ -37,12 +37,18 @@ def status(decision: Decision, context: ActionContext) -> str:
             "status_listed_sites",
             sites=", ".join(_site_label(site, context) for site in sites) or none,
         ),
-        files=(context.messages.get("status_files") if allow.files.enabled else "")
-        + (context.messages.get("status_reading") if allow.files.enabled else "")
-        + (
-            context.messages.get("status_writing")
-            if allow.files.create or allow.files.add_text
-            else ""
+        files=" ".join(
+            part.strip()
+            for part, wanted in (
+                (context.messages.get("status_files"), allow.files.enabled),
+                (context.messages.get("status_reading"), allow.files.enabled),
+                (context.messages.get("status_pages"), allow.websites.read_pages),
+                (
+                    context.messages.get("status_writing"),
+                    allow.files.create or allow.files.add_text,
+                ),
+            )
+            if wanted
         ),
     )
 

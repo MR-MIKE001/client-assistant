@@ -414,6 +414,15 @@ class Policy:
         """D56: a document to read aloud. Found like open_file; only readable kinds pass."""
         if not self._allowlist.files.enabled:
             raise _Deny(3, "deny_file")
+        current = self.current
+        wanted = set(_file_words(intent.name).split())
+        if (
+            isinstance(current, Path)
+            and wanted
+            and wanted <= set(_file_words(current.stem).split())
+        ):
+            found, name = self._current_document(current)  # D64: "the playbook" just opened
+            return found, Path(found).name
         found, name = self._find_document(intent.name, self._documents())
         if found.suffix.lower() not in READABLE_TYPES:
             raise _Deny(3, "deny_read", name=name)

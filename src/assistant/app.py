@@ -453,7 +453,18 @@ class Assistant:
             # A template such as "Today's date is [insert current date]" is never said aloud.
             log.info("model answer had a placeholder: %s", intent.text)
             return UNKNOWN
+        if isinstance(intent, Simple) and intent.action == "status" and not quick.asks_status(text):
+            log.info("model gave status for: %s", text)  # D64
+            return Answer(action="answer", text=self.messages.get("not_answered"))
         return intent
+
+    def _without_name(self, text: str) -> str:
+        """D64: "Bot, read the playbook" (often heard as "But, ...") is the request without the
+        name. The name alone is kept: it is answered as a greeting."""
+        from assistant.audio.voice import name_heard
+
+        heard, rest = name_heard(text, self.profile.assistant_name)
+        return rest if heard and len(rest.split()) >= 2 else text
 
     def _notes(self, text: str, intent: Intent) -> list[str]:
         """Sentences added after a successful action, about what was not done as asked."""
@@ -471,6 +482,7 @@ class Assistant:
     def _handle(self, text: str, source: str, confidence: float | None, epoch: int) -> str:
         self.machine.to(State.THINKING, epoch)
         self._show("you", text)
+        text = self._without_name(text)
         renamed = quick.name_change(text)
         if renamed is not None:
             return self._rename(text, source, renamed[0], renamed[1], epoch)

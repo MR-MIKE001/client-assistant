@@ -76,6 +76,8 @@ note_rest_ignored: "I did not do the rest of what you asked. I cannot delete, mo
 note_https: "I used the secure https address."
 app_missing: "{name} is not installed on this computer."
 not_understood: "Sorry, I did not understand. Could you say that again?"
+# D64: a question the small model could not answer; never the long "what I can do" list
+not_answered: "Sorry, I cannot answer that. To hear what I can do, say: what can you do."
 nothing_heard: "I did not hear anything."
 nothing_to_repeat: "I have not said anything yet."
 handler_error: "Sorry, something went wrong and I could not finish that. I am still running."
@@ -84,14 +86,15 @@ time_is: "It is {time}."
 date_is: "Today is {date}."
 status: >-
   {client_name}, I can open folders in {roots}. I can open {apps}.
-  I can open {sites}.{files} You can also say repeat that, speak slower, speak faster,
+  I can open {sites}. {files} You can also say repeat that, speak slower, speak faster,
   louder, quieter, pause, or stop.
 status_listed_apps: "these apps: {apps}"
 status_installed_apps: "any app on this computer, for example {examples}"
 status_listed_sites: "these websites: {sites}"
 status_any_site: "any secure website"
 status_files: " I can open your documents for you to read or edit. For example, say: edit my shopping list."
-status_reading: " I can read text and Word documents aloud, play songs and videos, and open pictures. For example, say: read my shopping list."
+status_reading: " I can read text, Word and PDF documents aloud, play songs and videos, and open pictures. For example, say: read my shopping list."
+status_pages: " On a website, say: read the page, or: describe the page."
 status_writing: " I can also create folders and text files, and add words to a text file. For example, say: add buy milk to my shopping list."
 none_listed: "none"
 and_subdomains: "sites ending in {name}"

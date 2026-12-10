@@ -317,10 +317,37 @@ _READ_PAGE = re.compile(
     + r"(?: to me| for me| out loud| aloud| out)?$",
     re.I,
 )
+# "read it", "read out the document", "read the PDF", or a cut-off "read out the": the page or
+# document opened last (D62, D64).
 _READ_IT = re.compile(
-    _POLITE + r"read (?:it|this|that)(?: out)?(?: to me| for me| out loud| aloud)?(?: please)?$",
+    _POLITE + r"read(?: it| this| that)?(?: out)?(?: (?:it|this|that|the|my))?"
+    r"(?: (?:document|file|pdf|doc|one))?(?: out)?"
+    r"(?: to me| for me| out loud| aloud)?(?: please)?$",
     re.I,
 )
+# D64: a capability question. The model sometimes gives "status" for any question it cannot
+# answer ("why can't you connect?"); the long list is only given when it was asked for.
+_ASKS_STATUS = re.compile(
+    r"\b(help|what (?:can|do|else can) you|what are you able|can you do|are you able|"
+    r"what do i say|what should i say|how do i use|how to use|features?|commands?|options|"
+    r"status|are you (?:on|there|working|ready))\b",
+    re.I,
+)
+
+
+def asks_status(text: str) -> bool:
+    return bool(_ASKS_STATUS.search(text))
+
+
+def read_name(name: str) -> str:
+    """ "playbook for me, read it out" -> "playbook": only the document's name."""
+    name = re.split(r"[,;]", name, maxsplit=1)[0].strip()
+    tail = r"\s+(?:for me|to me|out loud|aloud|out|please|now|again)$"
+    while re.search(tail, name, re.I):
+        name = re.sub(tail, "", name, flags=re.I).strip()
+    return name
+
+
 _DESCRIBE_PAGE = re.compile(
     _POLITE + r"(?:(?:describe|summari[sz]e|explain)(?: (?:the|this|that|it))?(?: " + _PAGE + r")?"
     r"|tell me (?:about|what is on) (?:the|this|that|it)(?: " + _PAGE + r")?"
@@ -504,7 +531,7 @@ class RuleIntentSource:
             return page
         reading = _READ.match(text)
         if reading and files.enabled and normalise(text) not in _READ_MORE:
-            return ReadFile(action="read_file", name=reading.group(1).strip())
+            return ReadFile(action="read_file", name=read_name(reading.group(1)))
         document = (
             _BY_ORDER.match(text)
             or _EDIT.match(text)
