@@ -39,7 +39,6 @@ settings.yaml
 # Editor, tool and OS files
 .vscode/
 .idea/
-.claude/
 .coverage
 htmlcov/
 Thumbs.db

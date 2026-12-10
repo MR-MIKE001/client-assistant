@@ -29,7 +29,7 @@
 
 ## Manual checklist: must be done by a person with NVDA, monitor off (brief Phase 5)
 
-**Not yet done.** Claude Code cannot run a screen reader session. Record results in the table.
+**Not yet done.** A screen reader session could not be run in the development environment. Record results in the table.
 
 | # | Task (NVDA running, monitor off, keyboard only) | Result | Notes |
 |---|---|---|---|

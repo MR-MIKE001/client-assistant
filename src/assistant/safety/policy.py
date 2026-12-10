@@ -52,7 +52,7 @@ WELL_KNOWN_SITES = {
     "youtube": "youtube.com", "google": "www.google.com", "facebook": "www.facebook.com",
     "instagram": "www.instagram.com", "twitter": "x.com", "linkedin": "www.linkedin.com",
     "amazon": "www.amazon.com", "netflix": "www.netflix.com", "tiktok": "www.tiktok.com",
-    "spotify": "open.spotify.com", "chatgpt": "chatgpt.com", "claude": "claude.ai",
+    "spotify": "open.spotify.com", "chatgpt": "chatgpt.com",
     "bbc": "www.bbc.co.uk", "bbcnews": "www.bbc.co.uk/news", "gmail": "mail.google.com",
     "wikipedia": "www.wikipedia.org", "x": "x.com", "punch": "punchng.com",
     "nairaland": "www.nairaland.com", "jumia": "www.jumia.com.ng", "konga": "www.konga.com",
