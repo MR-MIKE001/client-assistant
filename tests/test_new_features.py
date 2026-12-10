@@ -641,3 +641,39 @@ def test_name_question_follows_a_new_name(make_assistant: Any) -> None:
     assistant: Assistant = make_assistant()
     assistant.handle("your name is Jarvis")
     assert assistant.handle("what is your name").startswith("My name is Jarvis.")
+
+
+# ---- D54: short names and small talk ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "heard", "rest"),
+    [("Bot.", True, ""), ("But, what can you do?", True, "what can you do?"),
+     ("Bought, open Paint.", True, "open Paint."), ("Hey boat, what is your name?", True,
+     "what is your name?"), ("But I think it is fine.", False, ""), ("Bat", True, ""),
+     ("Pot, open Paint", False, ""), ("What is your name?", False, "")],
+)  # fmt: skip
+def test_short_name_sound_alikes(text: str, heard: bool, rest: str) -> None:
+    assert name_heard(text, "bot") == (heard, rest)
+
+
+def test_sound_alikes_only_for_short_names() -> None:
+    assert name_heard("Jervis open paint", "Jarvis")[0]  # close spelling, as before
+    assert not name_heard("Joreese open paint", "Jarvis")[0]
+
+
+@pytest.mark.parametrize(
+    ("said", "start"),
+    [("hello", "Hello, Ada. I am Assistant."), ("Good morning", "Hello, Ada."),
+     ("How are you?", "I am working well"), ("are you there", "I am working well"),
+     ("Thank you.", "You are welcome, Ada."), ("what's your name", "My name is Assistant.")],
+)  # fmt: skip
+def test_small_talk(make_assistant: Any, said: str, start: str) -> None:
+    assistant: Assistant = make_assistant()
+    assert assistant.handle(said).startswith(start)
+
+
+def test_short_name_gets_a_tip(make_assistant: Any) -> None:
+    assistant: Assistant = make_assistant()
+    assert "Tip:" in assistant.handle("your name is Bot")
+    assert "Tip:" not in assistant.handle("your name is Jarvis")

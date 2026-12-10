@@ -427,10 +427,9 @@ class Assistant:
         renamed = quick.name_change(text)
         if renamed is not None:
             return self._rename(text, source, renamed[0], renamed[1], epoch)
-        name_asked = quick.name_question(text)  # "what is your name?" is answered, not guessed
-        if name_asked is not None:
+        key = quick.small_talk(text)  # "what is your name?", "hello": answered, not guessed
+        if key is not None:
             profile = self.profile
-            key = "my_name" if name_asked == "assistant" else "your_name"
             reply = self.messages.get(
                 key, assistant_name=profile.assistant_name, client_name=profile.client_name
             )
@@ -568,13 +567,20 @@ class Assistant:
         for listener in list(self._profile_listeners):
             listener(profile)
 
+    def name_tip(self, name: str) -> str:
+        """D54: a short, one-sound name ("bot") is easily misheard; say so, with a better kind."""
+        sounds = re.findall(r"[aeiouy]+", name.casefold())
+        if len(name.replace(" ", "")) <= 4 or len(sounds) < 2:
+            return " " + self.messages.get("name_tip")
+        return ""
+
     def _rename(self, text: str, source: str, who: str, name: str, epoch: int) -> str:
         if who == "client":
             self.set_names(client_name=name)
             reply = self.messages.get("renamed_client", name=name)
         else:
             self.set_names(assistant_name=name)
-            reply = self.messages.get("renamed_assistant", name=name)
+            reply = self.messages.get("renamed_assistant", name=name) + self.name_tip(name)
         self.audit.write(
             event="profile",
             state=self.state.value,

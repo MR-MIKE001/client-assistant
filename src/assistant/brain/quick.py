@@ -419,13 +419,35 @@ _ASK_MY_NAME = re.compile(
 )
 
 
-def name_question(text: str) -> str | None:
-    """ "what is your name" -> "assistant"; "what is my name" -> "client" (D44)."""
+_HELLO = re.compile(
+    r"^(?:hi|hello|hey|good (?:morning|afternoon|evening)|greetings)"
+    r"(?: there| assistant| friend)?$"
+)
+_HOW_ARE_YOU = re.compile(
+    r"^(?:(?:hi|hello|hey) )?(?:how are you(?: doing| today)?|how is it going|how do you do"
+    r"|are you (?:ok|okay|there|working|awake))$"
+)
+_THANKS = re.compile(r"^(?:thank you|thanks|thank you very much|thanks a lot|well done)$")
+
+
+def small_talk(text: str) -> str | None:
+    """The message key for a question about the assistant itself, or None (D44, D54).
+
+    "what is your name", "what is my name", "hello", "how are you", "thank you" are answered
+    from the messages file at once, never sent to the language model.
+    """
     lowered = re.sub(r"[^a-z' ]", "", text.casefold()).strip()
+    lowered = re.sub(r"\s+", " ", lowered)
     if _ASK_YOUR_NAME.match(lowered):
-        return "assistant"
+        return "my_name"
     if _ASK_MY_NAME.match(lowered):
-        return "client"
+        return "your_name"
+    if _HOW_ARE_YOU.match(lowered):
+        return "how_are_you_reply"
+    if _HELLO.match(lowered):
+        return "hello_reply"
+    if _THANKS.match(lowered):
+        return "thanks_reply"
     return None
 
 

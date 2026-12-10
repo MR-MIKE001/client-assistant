@@ -87,4 +87,8 @@ def test_broken_intent_source_does_not_crash(make_assistant: Any) -> None:
 
         def cancel(self) -> None: ...
 
-    assert make_assistant(intents=Broken()).handle("hello").startswith("Sorry, I did not")
+    assert (
+        make_assistant(intents=Broken())
+        .handle("find my old photos please")
+        .startswith("Sorry, I did not")
+    )

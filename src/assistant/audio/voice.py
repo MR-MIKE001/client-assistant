@@ -51,7 +51,40 @@ def name_heard(text: str, name: str) -> tuple[bool, str]:
                 best, best_size = ratio, size
         if best >= 0.7:
             return True, " ".join(tokens[start + best_size :]).lstrip(" ,.!?;:")
+        # D54: a short name is often written as a sound-alike ("bot" as "but", "bought").
+        # That counts only when it stands alone or a request follows, so "But I think..." in
+        # ordinary talk does not wake the assistant.
+        if len(target) <= 5 and len(plain) > start and sounds_like(plain[start], target):
+            rest = " ".join(tokens[start + 1 :]).lstrip(" ,.!?;:")
+            first = _normal(rest).split()[:1]
+            if not rest or (first and first[0] in _REQUEST_START):
+                return True, rest
     return False, ""
+
+
+# Words a request or question to the assistant starts with (after its name).
+_REQUEST_START = frozenset({
+    "open", "go", "show", "start", "launch", "take", "bring", "play", "edit", "create", "make",
+    "add", "write", "put", "read", "what", "whats", "who", "how", "when", "where", "which",
+    "can", "could", "would", "will", "please", "tell", "call", "your", "my", "stop", "pause",
+    "repeat", "help", "speak", "louder", "quieter", "slower", "faster", "are", "is", "do",
+})  # fmt: skip
+
+
+def _sound_key(word: str) -> str:
+    """A rough spoken form: silent letters dropped, vowels merged ("bought" -> "bat")."""
+    key = word.casefold()
+    for written, spoken in (("gh", ""), ("ph", "f"), ("ck", "k"), ("q", "k"), ("c", "k"),
+                            ("z", "s"), ("wh", "w")):  # fmt: skip
+        key = key.replace(written, spoken)
+    if len(key) > 3 and key.endswith("e"):
+        key = key[:-1]
+    key = re.sub(r"[aeiouy]+", "a", key) if len(key) > 1 else key
+    return re.sub(r"(.)\1+", r"\1", key)
+
+
+def sounds_like(said: str, name: str) -> bool:
+    return bool(said) and _sound_key(said) == _sound_key(name)
 
 
 class Mic(Protocol):

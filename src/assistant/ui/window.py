@@ -267,6 +267,7 @@ class MainWindow(wx.Frame):
                 client_name=profile.client_name,
                 assistant_name=profile.assistant_name,
             )
+            + self.assistant.name_tip(profile.assistant_name)
         )
 
     def _sync_names(self) -> None:
