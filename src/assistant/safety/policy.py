@@ -615,8 +615,16 @@ def _file_words(name: str) -> str:
     words = re.sub(r"[^a-z0-9]+", " ", name.casefold()).split()
     while words and words[0] in {"my", "the", "a", "file", "document", "called", "named"}:
         words.pop(0)
-    while words and words[-1] in {"file", "document", "doc", "please"}:
-        words.pop()
+    # D65: "the Playbook.pdf for me" -> "playbook": a spoken file type and "for me" are not
+    # part of the name.
+    ending = {"file", "document", "doc", "please", "now", "pdf", "docx", "txt", "rtf", "odt"}
+    while words:
+        if words[-1] in ending:
+            words.pop()
+        elif len(words) > 2 and words[-2] in ("for", "to") and words[-1] == "me":
+            del words[-2:]
+        else:
+            break
     return " ".join(words)
 
 

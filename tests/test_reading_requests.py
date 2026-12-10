@@ -102,3 +102,28 @@ def test_the_list_mentions_pdf_and_has_spaces(make_assistant: Any, allowlist: Al
     allow = allowlist.model_copy(update={"files": Files(enabled=True)})
     reply = make_assistant(allowlist=allow).handle("what can you do")
     assert "PDF" in reply and ".I" not in reply
+
+
+# ---- D65: "open" a document while the model is still loading -----------------------------------
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Open the ZARA AI Interview.",
+        "But, Open the ZARA AI Interview Playbook.pdf for me.",
+        "open the zara playbook",
+    ],
+)
+def test_open_a_document_with_the_rules_alone(bot: Assistant, platform: Any, said: str) -> None:
+    reply = bot.handle(said)
+    assert reply.startswith("Done. I have opened The Zara AI Interview Playbook.pdf.")
+    assert platform.calls[-1][0] == "open_document"
+
+
+def test_an_app_is_still_an_app(bot: Assistant, platform: Any) -> None:
+    assert bot.handle("open calculator").startswith("Done. I have opened Calculator")
+
+
+def test_an_unknown_name_is_still_refused(bot: Assistant) -> None:
+    assert bot.handle("open the flying saucer") == "I cannot open that app."

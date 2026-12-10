@@ -27,6 +27,8 @@ from assistant.brain.schemas import (
     CreateFile,
     CreateFolder,
     Intent,
+    OpenApp,
+    OpenFile,
     Simple,
     TypeText,
     WriteText,
@@ -514,6 +516,17 @@ class Assistant:
                 log.info("model named a target the request did not: %s", intent.model_dump())
                 intent = UNKNOWN
         decision = self.policy.evaluate(intent if guess is None else UNKNOWN)
+        if (
+            guess is None
+            and isinstance(intent, OpenApp)
+            and decision.message_key == "deny_app"
+            and self.policy.allowlist.files.enabled
+        ):
+            # D65: "open the Zara playbook" is a document, not an app. The rules (used while the
+            # model loads) take any "open X" as an app; the policy checks the document as usual.
+            document = self.policy.evaluate(OpenFile(action="open_file", name=intent.name))
+            if not document.denied:
+                intent, decision = document.intent, document
         if guess is None and decision.denied and decision.message_key in Policy.SUGGEST_FOR:
             guess = self.policy.suggest(intent)
         confirmation: str | None = None
