@@ -10,6 +10,7 @@ import logging
 import queue
 import re
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -58,6 +59,7 @@ _OPEN_ACTIONS = frozenset(
 )
 # Below this transcription confidence, an action is read back before it runs.
 LOW_CONFIDENCE = 0.6
+LATE_ANSWER_S = 30.0  # D60: "yes" this soon after a question timed out asks it again
 # "[insert current date]", "{name}" and the like: template text a model filled in literally.
 _PLACEHOLDER = re.compile(r"\[[^\]]*\]|\{[^}]*\}|<[^>]*>")
 
@@ -164,6 +166,7 @@ class Assistant:
         self._busy = threading.Lock()
         self._speak_lock = threading.Lock()
         self.speaking_text = ""
+        self._late: tuple[str, str, float] | None = None  # D60: a question that timed out
         self._message_listeners: list[Callable[[str, str], None]] = []
         self._announcements: list[threading.Thread] = []
         self._profile_path = profile_path  # None: name changes are not saved (tests)
@@ -336,6 +339,13 @@ class Assistant:
                 )
                 self._say_async(self.messages.get("confirm_pending"))
             return True
+        late, self._late = self._late, None
+        if late and time.monotonic() - late[2] <= LATE_ANSWER_S and classify_answer(text):
+            # D60: "yes" just after the question timed out. Ask the same question again; the
+            # request is never done on a late answer alone.
+            self._show("you", text)
+            self._queue.put(Request(late[0], late[1], None))
+            return True
         if self.state in (State.PAUSED, State.STOPPED):
             self._show("you", text)
             if normalise(text) in quick.RESUME:
@@ -498,6 +508,8 @@ class Assistant:
                     intent, decision, asked = guess, guessed, True
                 else:
                     timed_out = outcome is ConfirmResult.TIMEOUT
+                    if timed_out:
+                        self._late = (text, source, time.monotonic())
                     key = "confirm_timeout" if timed_out else "guess_declined"
                     reply, result = self.messages.get(key), "cancelled"
                     self._audit_decision(text, source, guess, guessed, confirmation, result, None)
@@ -520,6 +532,8 @@ class Assistant:
                 confirmation = outcome.value
                 confirmed = outcome is ConfirmResult.YES
             if not confirmed:
+                if confirmation == "timeout":
+                    self._late = (text, source, time.monotonic())
                 key = "confirm_timeout" if confirmation == "timeout" else "confirm_cancelled"
                 reply, result = self.messages.get(key), "cancelled"
             else:

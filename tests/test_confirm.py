@@ -218,3 +218,49 @@ def test_pause_and_resume(assistant: Assistant, platform: Any) -> None:
 def test_spoken_answers(text: str, expected: bool | None) -> None:
     """D53: what the recogniser writes for a spoken answer; doubt never counts as yes."""
     assert classify_answer(text) is expected
+
+
+# ---- D60: "I said yes", and a yes that comes just too late ------------------------------------
+
+
+def test_answer_said_again() -> None:
+    assert classify_answer("I said yes.") is True
+    assert classify_answer("I said yes please") is True
+    assert classify_answer("I said no") is False
+    assert classify_answer("I said") is None
+
+
+def test_late_yes_asks_again(
+    make_assistant: Any, allowlist: Allowlist, platform: Any, speaker: Any
+) -> None:
+    """A yes just after the question timed out asks the same question again. Nothing is done
+    until that new question is answered yes."""
+    assistant: Assistant = make_assistant(
+        policy=Policy(allowlist, ("open_folder",)), confirm_timeout=0.3
+    )
+    assistant.start_worker()
+    assistant.submit("open Documents", "voice")
+    wait_for(lambda: any("cancelled" in s for s in speaker.spoken))
+    assistant.submit("I said yes.", "voice")
+    wait_for(lambda: assistant.confirmer.pending)
+    assert platform.calls == []  # asked again, not done
+    assistant.submit("yes", "voice")
+    wait_for(lambda: len(platform.calls) == 1)
+
+
+def test_much_later_yes_is_not_an_answer(
+    make_assistant: Any, allowlist: Allowlist, platform: Any, speaker: Any, monkeypatch: Any
+) -> None:
+    import assistant.app as app_module
+
+    monkeypatch.setattr(app_module, "LATE_ANSWER_S", 0.0)
+    assistant: Assistant = make_assistant(
+        policy=Policy(allowlist, ("open_folder",)), confirm_timeout=0.3
+    )
+    assistant.start_worker()
+    assistant.submit("open Documents", "voice")
+    wait_for(lambda: any("cancelled" in s for s in speaker.spoken))
+    time.sleep(0.05)
+    assistant.submit("yes", "voice")
+    assistant.wait_idle()
+    assert not assistant.confirmer.pending and platform.calls == []
