@@ -25,6 +25,7 @@ from assistant.brain.schemas import (
     OpenFolder,
     OpenUrl,
     ReadFile,
+    ReadPage,
     Reserved,
     Simple,
     TypeText,
@@ -133,7 +134,9 @@ def grounded(intent: Intent, text: str) -> bool:
     examples it was given. An open action runs only when its site, app or folder was said.
     """
     said = _spoken_form(text)
-    if isinstance(intent, OpenUrl):
+    if isinstance(intent, ReadPage) and not intent.url:
+        return True  # the page or document opened last; the policy checks it again
+    if isinstance(intent, OpenUrl | ReadPage):
         if intent.url.casefold() in text.casefold():
             return True  # said exactly; the policy decides whether it may open
         host = re.sub(r"^[a-z][a-z0-9+.\-]*://", "", intent.url.casefold())
@@ -303,6 +306,36 @@ _PLAY = re.compile(
     re.I,
 )
 # D56: "read my shopping list", "read the letter to the bank to me"
+# D62: websites read aloud and described. "the page" is the one opened last.
+_PAGE = r"(?:web ?page|web ?site|page|site|article)"
+_POLITE = r"^(?:please )?(?:can you |could you |will you |would you )?"
+_READ_PAGE = re.compile(
+    _POLITE
+    + r"read(?: out| me| to me)?(?: (?:the|this|that|my))? "
+    + _PAGE
+    + r"(?: to me| for me| out loud| aloud| out)?$",
+    re.I,
+)
+_READ_IT = re.compile(
+    _POLITE + r"read (?:it|this|that)(?: out)?(?: to me| for me| out loud| aloud)?(?: please)?$",
+    re.I,
+)
+_DESCRIBE_PAGE = re.compile(
+    _POLITE + r"(?:(?:describe|summari[sz]e|explain)(?: (?:the|this|that|it))?(?: " + _PAGE + r")?"
+    r"|tell me (?:about|what is on) (?:the|this|that|it)(?: " + _PAGE + r")?"
+    r"|what(?: is|'s| are) (?:on|in) (?:the|this|that|it)(?: " + _PAGE + r")?"
+    r"|what does (?:the|this|that|it)(?: " + _PAGE + r")? (?:say|show|have)"
+    r"|what is (?:the|this|that) " + _PAGE + r" about)"
+    r"(?: to me| for me)?$",
+    re.I,
+)
+_SITE_ACTION = re.compile(
+    _POLITE
+    + r"(read|describe)(?: out| me| to me)?(?: the)?(?: (?:web ?site|web ?page|site|page))? "
+    r"([a-z][a-z+.\-]*://\S+|[\w\-]+(?:\.[\w\-]+)+(?:/\S*)?)(?: to me| for me| out loud| aloud)?$",
+    re.I,
+)
+
 _READ = re.compile(
     r"^(?:please )?(?:can you )?read(?: out| me| to me)? (?:the |my )?(.+?)"
     r"(?: (?:file|document|doc))?(?: to me| for me| out loud| aloud| out)?$",
@@ -386,6 +419,23 @@ class RuleIntentSource:
             return None
         return intent if intent.action != "unknown" else None
 
+    def _page(self, text: str) -> ReadPage | None:
+        """D62: "read the page", "describe this site", "read bbc.co.uk", "read it"."""
+        if not self._allow.websites.enabled and not self._allow.files.enabled:
+            return None
+        if _READ_PAGE.match(text) or _READ_IT.match(text):
+            return ReadPage(action="read_page")
+        if _DESCRIBE_PAGE.match(text):
+            return ReadPage(action="describe_page")
+        site = _SITE_ACTION.match(text)
+        if site:
+            url = site.group(2)
+            if not re.match(r"^[a-z][a-z0-9+.\-]*:", url, re.I):
+                url = f"https://{url}"
+            action = "read_page" if site.group(1).casefold() == "read" else "describe_page"
+            return ReadPage.model_validate({"action": action, "url": url})
+        return None
+
     def _root(self, where: str) -> str:
         """ "in Documents" names a root; "in Invoices" is a folder inside the first root."""
         roots = {root.name.casefold(): root.name for root in self._allow.folder_roots}
@@ -448,6 +498,9 @@ class RuleIntentSource:
             return AddText(
                 action="add_text", name=added.group(2).strip(), text=added.group(1).strip()
             )
+        page = self._page(text)
+        if page is not None:
+            return page
         reading = _READ.match(text)
         if reading and files.enabled and normalise(text) not in _READ_MORE:
             return ReadFile(action="read_file", name=reading.group(1).strip())

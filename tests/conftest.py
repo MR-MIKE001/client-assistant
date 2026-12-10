@@ -64,6 +64,22 @@ class FakePlatform:
     def press_key(self, window: Any, key: str) -> None:
         self.calls.append(("press", f"{window.title}|{key}"))
 
+    # D62: pages by address, as (final address, html); the internet is never used in tests.
+    pages: dict[str, tuple[str, str]] = {}  # noqa: RUF012 - replaced per test
+
+    def fetch_page(self, url: str, check: Any) -> tuple[str, str, bool]:
+        from assistant.webpage import PageError
+
+        try:
+            safe = check(url)
+        except ValueError as exc:
+            raise PageError("blocked", str(exc)) from exc
+        self.calls.append(("fetch", safe))
+        if safe not in self.pages:
+            raise PageError("unreachable", safe)
+        final, page = self.pages[safe]
+        return final, page, False
+
 
 # A small copy of what Windows lists on a real computer (see app_catalog.py).
 INSTALLED = [

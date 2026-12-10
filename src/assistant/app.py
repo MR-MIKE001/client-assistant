@@ -64,6 +64,8 @@ _OPEN_ACTIONS = frozenset(
         "create_file",
         "add_text",
         "read_file",
+        "read_page",
+        "describe_page",
         "type_text",
         "write_text",
     }
@@ -462,6 +464,8 @@ class Assistant:
             notes.append(self.messages.get("note_rest_ignored"))
         if intent.action == "open_url" and "http://" in text.casefold():
             notes.append(self.messages.get("note_https"))
+        if intent.action == "open_url" and self.policy.allowlist.websites.read_pages:
+            notes.append(self.messages.get("url_opened_read_tip"))  # D62
         return notes
 
     def _handle(self, text: str, source: str, confidence: float | None, epoch: int) -> str:
@@ -558,6 +562,10 @@ class Assistant:
             else:
                 try:
                     self.machine.to(State.ACTING, epoch)
+                    if intent.action in ("read_page", "describe_page") and isinstance(
+                        decision.target, str
+                    ):
+                        self._say_while_fetching(decision.display_name)
                     reply = self.registry.run(decision, self._context(epoch), confirmed=confirmed)
                     result = "ok"
                     self._remember_place(decision)
@@ -577,6 +585,18 @@ class Assistant:
 
     # ---- D61: the open folder, and writing for the person ----------------------------------
 
+    def _say_while_fetching(self, name: str) -> None:
+        """D62: a page can take seconds to arrive; say so while it downloads. Returns once the
+        words have started, so the answer is always spoken after them."""
+        waiting = self.messages.get("page_fetching", name=name)
+        thread = threading.Thread(
+            target=self.say, args=(waiting,), kwargs={"remember": False}, daemon=True
+        )
+        thread.start()
+        deadline = time.monotonic() + 2.0
+        while self.speaking_text != waiting and thread.is_alive() and time.monotonic() < deadline:
+            time.sleep(0.01)
+
     def _place_said(self, intent: Intent, text: str) -> Intent:
         """A new folder or file goes where the person said. A root the model filled in by itself
         ("Documents") is dropped, so it goes to the folder opened last, as "here" means."""
@@ -587,13 +607,19 @@ class Assistant:
         return intent
 
     def _remember_place(self, decision: Decision) -> None:
-        """After a folder (or a file in one) is opened or made, "here" means that folder."""
+        """After a folder (or a file in one) is opened or made, "here" means that folder. After a
+        site or document is opened, "read it" means that one (D62)."""
         from pathlib import Path
 
         target = decision.target
+        action = decision.intent.action
+        if action in ("open_url", "read_page", "describe_page", "open_file", "create_file"):
+            if isinstance(target, str | Path):
+                self.policy.current = target  # D62: what "read it" and "the page" mean
+        elif action == "read_file" and isinstance(target, Path):
+            self.policy.current = target
         if not isinstance(target, Path):
             return
-        action = decision.intent.action
         if action in ("open_folder", "create_folder"):
             self.policy.here = target
         elif action in ("open_file", "create_file"):

@@ -105,6 +105,17 @@ def build_system_prompt(allowlist: Allowlist) -> str:
             _example("go to the next line", action="editor_key", key="new_line"),
             _example("save what I typed", action="editor_key", key="save"),
         ]  # fmt: skip
+    if allowlist.websites.enabled and allowlist.websites.read_pages:
+        files += (
+            "To read a website's words aloud use read_page; to say what is on it use "
+            "describe_page. Leave url empty for the page opened last.\n"
+        )
+        examples += [
+            _example("read the page out loud", action="read_page", url=""),
+            _example("what is on this website", action="describe_page", url=""),
+            _example("read me the news on example.com", action="read_page",
+                     url="https://example.com"),
+        ]  # fmt: skip
     for app in apps[:2]:
         examples.append(_example(f"please open {app} for me", action="open_app", name=app))
     for site in sites[:1]:

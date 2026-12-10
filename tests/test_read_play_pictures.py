@@ -38,6 +38,35 @@ def make_docx(path: Path, paragraphs: list[str]) -> None:
         archive.writestr("word/document.xml", xml)
 
 
+def make_pdf(path: Path, pages: list[list[str]]) -> None:
+    """A small real PDF: one text line per entry, built by hand with a correct xref table."""
+    objects = ["<< /Type /Catalog /Pages 2 0 R >>", ""]
+    kids = []
+    for lines in pages:
+        content = "BT /F1 12 Tf 72 720 Td 14 TL " + " ".join(f"({line}) '" for line in lines)
+        content += " ET"
+        objects.append(f"<< /Length {len(content)} >>\nstream\n{content}\nendstream")
+        stream = len(objects)
+        objects.append(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            "/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> "
+            f">> >> /Contents {stream} 0 R >>"
+        )
+        kids.append(f"{len(objects)} 0 R")
+    objects[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {len(kids)} >>"
+    out = b"%PDF-1.4\n"
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n{body}\nendobj\n".encode("latin-1")
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    out += "".join(f"{o:010d} 00000 n \n" for o in offsets).encode()
+    trailer = f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF"
+    out += trailer.encode()
+    path.write_bytes(out)
+
+
 @pytest.fixture
 def library(home: Path) -> Path:
     docs = home / "Documents"
@@ -49,7 +78,12 @@ def library(home: Path) -> Path:
         r"{\rtf1\ansi{\fonttbl{\f0 Arial;}}\f0 Hello \b world\b0\par Bye}"
     )
     (docs / "Unicode.txt").write_bytes("Café menu".encode("utf-16"))
-    (docs / "Report.pdf").write_bytes(b"%PDF-1.4")
+    (docs / "Broken.pdf").write_bytes(b"%PDF-1.4")
+    make_pdf(
+        docs / "Report.pdf",
+        [["Annual report", "Sales went up this year"], ["Page two", "thanks everyone"]],
+    )
+    (docs / "Budget.xlsx").write_bytes(b"PK")
     (docs / "Long.txt").write_text(" ".join(f"Sentence number {i}." for i in range(300)))
     (home / "Desktop" / "Beach.jpg").write_bytes(b"\xff\xd8")
     (home / "Downloads" / "Music").mkdir(exist_ok=True)
@@ -110,8 +144,28 @@ def test_read_more_with_nothing_open(reader: Assistant) -> None:
     assert reader.handle("read more").startswith("I am not reading a document now.")
 
 
-def test_pdf_is_not_read_but_can_be_opened(reader: Assistant, library: Path) -> None:
-    assert reader.handle("read my report").startswith("I cannot read Report.pdf aloud.")
+def test_spreadsheet_is_not_read_but_can_be_opened(reader: Assistant, library: Path) -> None:
+    assert reader.handle("read my budget").startswith("I cannot read Budget.xlsx aloud.")
+
+
+def test_pdf_text_is_read(library: Path) -> None:
+    text = extract_text(library / "Report.pdf")
+    assert "Annual report" in text and "Sales went up this year" in text
+    assert text.index("Annual report") < text.index("Page two")
+
+
+def test_pdf_is_read_aloud(reader: Assistant, library: Path) -> None:
+    reply = reader.handle("read my report")
+    assert reply.startswith("Reading Report.pdf.") and "Sales went up this year" in reply
+
+
+def test_damaged_pdf_is_reported(reader: Assistant, library: Path) -> None:
+    assert reader.handle("read broken").startswith("Sorry, I could not read Broken.pdf.")
+
+
+def test_pdf_without_words_is_explained(reader: Assistant, library: Path) -> None:
+    make_pdf(library / "Scan.pdf", [[]])
+    assert "pictures of pages" in reader.handle("read scan")
 
 
 def test_reading_changes_nothing(reader: Assistant, library: Path) -> None:

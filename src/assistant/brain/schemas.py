@@ -101,6 +101,16 @@ class ReadFile(_Intent):
     name: str = Field(max_length=128)
 
 
+class ReadPage(_Intent):
+    """D62: read a website's words aloud, or describe what is on it. Nothing is clicked or sent.
+
+    With no address, the page opened last (or, for read_page, the document opened last).
+    """
+
+    action: Literal["read_page", "describe_page"]
+    url: str = Field(default="", max_length=2048)
+
+
 class Simple(_Intent):
     action: Literal["status", "repeat_last", "stop", "pause", "read_more", "unknown"]
 
@@ -132,6 +142,7 @@ Intent = (
     | CreateFile
     | AddText
     | ReadFile
+    | ReadPage
     | TypeText
     | WriteText
     | EditorKey

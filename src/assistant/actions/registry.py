@@ -65,7 +65,7 @@ class Registry:
 
 
 def build_registry(**overrides: Any) -> Registry:
-    from assistant.actions import apps, browser, editor, files, system
+    from assistant.actions import apps, browser, editor, files, pages, system
 
     registry = Registry()
     handlers: dict[str, Handler] = {
@@ -78,6 +78,8 @@ def build_registry(**overrides: Any) -> Registry:
         "add_text": files.add_text,
         "read_file": files.read_file,
         "read_more": system.read_more,
+        "read_page": pages.read_page,
+        "describe_page": pages.describe_page,
         "type_text": editor.type_text,
         "write_text": editor.type_text,  # becomes type_text once written (D61)
         "editor_key": editor.editor_key,

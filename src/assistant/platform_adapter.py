@@ -12,6 +12,7 @@ import os
 import re
 import subprocess  # nosec
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
@@ -31,6 +32,7 @@ class Platform(Protocol):
     def editor_windows(self, editors: tuple[str, ...]) -> list[EditorWindow]: ...
     def type_into(self, window: EditorWindow, text: str, at_end: bool = False) -> None: ...
     def press_key(self, window: EditorWindow, key: str) -> None: ...
+    def fetch_page(self, url: str, check: Callable[[str], str]) -> tuple[str, str, bool]: ...
 
 
 # An app ID from Windows' app list: a package family name, a known-folder path or a name.
@@ -152,6 +154,12 @@ class WindowsPlatform:
         from assistant.editor_typing import press
 
         press(window, key)
+
+    def fetch_page(self, url: str, check: Callable[[str], str]) -> tuple[str, str, bool]:
+        """D62: download a page's text. ``check`` approves the address and every redirect."""
+        from assistant.webpage import fetch_page
+
+        return fetch_page(url, check)
 
 
 def get_platform() -> Platform:

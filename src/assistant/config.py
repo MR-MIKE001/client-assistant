@@ -194,6 +194,8 @@ class Websites(_Frozen):
     # D47: any https website, except those in blocked_domains. Same address checks as always.
     allow_any: bool = False
     blocked_domains: tuple[str, ...] = ()
+    # D62: the assistant may download a page's text itself, to read it aloud or describe it.
+    read_pages: bool = False
 
     @field_validator("allowed_domains", "blocked_domains")
     @classmethod
@@ -228,7 +230,7 @@ MEDIA_TYPES = (
     ".mp4", ".m4v", ".avi", ".mkv", ".mov", ".wmv", ".webm", ".3gp",
 )  # fmt: skip
 # D56: documents whose words the assistant can read aloud itself.
-READABLE_TYPES = (".txt", ".md", ".csv", ".docx", ".odt", ".rtf")
+READABLE_TYPES = (".txt", ".md", ".csv", ".docx", ".odt", ".rtf", ".pdf")
 _DOCUMENT_TYPES = (
     ".txt", ".rtf", ".doc", ".docx", ".odt", ".xls", ".xlsx", ".ods", ".csv",
     ".ppt", ".pptx", ".odp", ".pdf", ".md", *IMAGE_TYPES, *MEDIA_TYPES,

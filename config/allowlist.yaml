@@ -26,6 +26,9 @@ websites:
   # still checked: https only, no passwords in the address, no IP numbers or local network names.
   # Set to false to allow only the list above.
   allow_any: true
+  # true: "read the page" and "describe the page" download the page's text (https only, same
+  # address checks, at most 2 MB) so it can be read aloud. Nothing on the page is clicked or sent.
+  read_pages: true
   # Never opened, even when allow_any is true. Same format as allowed_domains.
   blocked_domains: []
     # - casino.example

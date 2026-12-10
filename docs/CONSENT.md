@@ -12,8 +12,12 @@ WHAT THE ASSISTANT CAN DO
   else. A tone tells you it is listening.
 - Open folders inside your approved folders: Documents, Downloads, Desktop, Pictures, Music
   and Videos.
-- Read a document aloud (text, Word, OpenDocument or RTF), a part at a time; say "read more"
-  to go on. It only reads; it changes nothing. PDF files can be opened but not read aloud.
+- Read a document aloud (text, Word, PDF, OpenDocument or RTF), a part at a time; say "read
+  more" to go on. It only reads; it changes nothing. A PDF that is only pictures of pages (a
+  scan) cannot be read.
+- Read a website aloud ("read the page"), or tell you what is on it ("describe the page"): its
+  title, what it is about, its headings, how many links and pictures it has, and whether it has a
+  form. It only reads; it never clicks, signs in or fills anything in.
 - Play a song or a video in your media player, and open a picture in your picture viewer.
 - Open a document from those folders (for example a letter or a shopping list) in its usual
   program, such as Word or Notepad, so you can read or edit it yourself.
@@ -45,6 +49,9 @@ WHAT THE ASSISTANT CANNOT DO
 
 YOUR PRIVACY
 - Everything runs on this computer. No sound and no words are sent over the internet.
+- When you ask it to read or describe a website, it downloads that page itself, the same way the
+  browser does. It sends only the page address: no sound, nothing you said, and nothing about
+  you. Your caregiver can turn this off.
 - The assistant does not keep recordings of your voice.
 - While it waits for its name, the microphone is on. Each thing you say is turned into text on this
   computer, checked for the name, and then thrown away. Turn "Listen for my name" off in Settings,
