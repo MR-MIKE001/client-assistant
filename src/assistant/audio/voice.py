@@ -15,17 +15,19 @@ import numpy.typing as npt
 
 from assistant.app import Assistant
 from assistant.audio.input import EndOfSpeech, Frame, MicrophoneError
+from assistant.brain.quick import sounds_like
 from assistant.state import InvalidTransition, State, Stopped
 
 log = logging.getLogger(__name__)
 START_TIMEOUT_S = 6.0  # how long to wait for speech to begin after the hotkey or wake phrase
+CUE_S = 0.3  # the tone lasts 0.12 s; the rest lets its echo die away before listening
 NAME_MAX_S = 8.0  # longest utterance checked for the assistant's name ("Jarvis, open Chrome")
 # Said in a follow-up to end the conversation without a reply.
 FOLLOW_UP_DONE = {
     "no", "no thanks", "no thank you", "thats all", "that is all", "thank you", "thanks",
     "nothing", "nothing else", "bye", "goodbye", "ok thanks", "okay thanks", "im done", "done",
 }  # fmt: skip
-_BEFORE_NAME = {"hey", "hi", "hello", "ok", "okay", "oh", "excuse", "me", "please", "yo"}
+_BEFORE_NAME = {"hey", "hi", "high", "hello", "ok", "okay", "oh", "excuse", "me", "please", "yo"}
 VOICE_SOURCES = frozenset({"hotkey", "wake", "window", "tray", "follow_up", "voice"})
 
 
@@ -69,22 +71,6 @@ _REQUEST_START = frozenset({
     "can", "could", "would", "will", "please", "tell", "call", "your", "my", "stop", "pause",
     "repeat", "help", "speak", "louder", "quieter", "slower", "faster", "are", "is", "do",
 })  # fmt: skip
-
-
-def _sound_key(word: str) -> str:
-    """A rough spoken form: silent letters dropped, vowels merged ("bought" -> "bat")."""
-    key = word.casefold()
-    for written, spoken in (("gh", ""), ("ph", "f"), ("ck", "k"), ("q", "k"), ("c", "k"),
-                            ("z", "s"), ("wh", "w")):  # fmt: skip
-        key = key.replace(written, spoken)
-    if len(key) > 3 and key.endswith("e"):
-        key = key[:-1]
-    key = re.sub(r"[aeiouy]+", "a", key) if len(key) > 1 else key
-    return re.sub(r"(.)\1+", r"\1", key)
-
-
-def sounds_like(said: str, name: str) -> bool:
-    return bool(said) and _sound_key(said) == _sound_key(name)
 
 
 class Mic(Protocol):
@@ -271,6 +257,14 @@ class VoiceLoop:
         assistant.speaker.cancel()
         self._listen("wake")
 
+    def _cue_and_clear(self) -> None:
+        """Play the "speak now" tone, let it finish, then drop what the microphone heard so
+        far (D55). Otherwise the tone from the speakers counts as the start of speech, and a
+        person who waits a moment after the tone gets "I did not hear anything"."""
+        self._cue()
+        time.sleep(CUE_S)
+        self.mic.clear()
+
     def _submit(self, text: str, source: str, confidence: float) -> None:
         if source in VOICE_SOURCES and self.assistant.store.get().activation.follow_up_s > 0:
             self._follow_up = True
@@ -286,7 +280,7 @@ class VoiceLoop:
         except (Stopped, InvalidTransition):
             return
         self._cancel_capture.clear()
-        self._cue()
+        self._cue_and_clear()
         follow_up = source == "follow_up"
         start = self.assistant.store.get().activation.follow_up_s if follow_up else START_TIMEOUT_S
         audio = self._settings(start).capture(
@@ -323,8 +317,7 @@ class VoiceLoop:
         time.sleep(ANSWER_GAP_S)
         if not confirmer.pending or self.assistant.is_speaking:
             return
-        self.mic.clear()
-        self._cue()
+        self._cue_and_clear()
         speech = self.assistant.store.get().speech_input
         catcher = EndOfSpeech(speech.silence_timeout_s, confirmer.timeout_s, 4.0)
         audio = catcher.capture(

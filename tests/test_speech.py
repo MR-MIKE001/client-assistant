@@ -402,3 +402,47 @@ def test_wake_model_fires_on_the_phrase_only() -> None:
     assert fired(load_wav("hey_jarvis"))
     for other in ("open_notepad", "open_documents", "repeat", "stop", "delete_downloads"):
         assert not fired(load_wav(other)), other
+
+
+class EchoMic(FakeMic):
+    """Hears the assistant's own tone, as a laptop microphone does; clear() really clears."""
+
+    def clear(self) -> None:
+        with self.lock:
+            self.pending.clear()
+
+    def read(self, timeout: float = 0.2) -> np.ndarray[Any, Any] | None:
+        time.sleep(FRAME / 16000)  # one frame of real time, so timeouts behave as on a real mic
+        with self.lock:
+            if self.pending:
+                return self.pending.pop(0)
+        return np.zeros(FRAME, dtype=np.int16)
+
+
+class SpeechOnlyStt(FakeStt):
+    """Returns the text only when real speech (not just a short beep) was captured."""
+
+    def transcribe(self, audio: Any) -> tuple[str, float]:
+        self.calls += 1
+        loud = sum(
+            1 for i in range(0, len(audio), FRAME) if abs(audio[i : i + FRAME]).mean() > 0.05
+        )
+        return (self.text, self.confidence) if loud >= 4 else ("", 0.0)
+
+
+def test_own_tone_does_not_end_listening(assistant: Assistant, platform: Any) -> None:
+    """D55: after the tone, a person who waits a moment before speaking is still heard."""
+    assistant.start_worker()
+    mic = EchoMic()
+    stt = SpeechOnlyStt("open Documents")
+    loop = VoiceLoop(assistant, mic, stt, cue=lambda: mic.say(tone(0.12)))
+    loop.start()
+    try:
+        loop.push_to_talk()
+        wait_for(lambda: assistant.state is State.LISTENING)
+        time.sleep(1.6)  # longer than the 1.2 s silence that ends an utterance
+        mic.say(tone(0.5))
+        wait_for(lambda: len(platform.calls) == 1, timeout=5)
+        assert stt.calls == 1
+    finally:
+        loop.close()

@@ -420,7 +420,7 @@ _ASK_MY_NAME = re.compile(
 
 
 _HELLO = re.compile(
-    r"^(?:hi|hello|hey|good (?:morning|afternoon|evening)|greetings)"
+    r"^(?:hi|high|hello|hey|good (?:morning|afternoon|evening)|greetings)"
     r"(?: there| assistant| friend)?$"
 )
 _HOW_ARE_YOU = re.compile(
@@ -430,7 +430,23 @@ _HOW_ARE_YOU = re.compile(
 _THANKS = re.compile(r"^(?:thank you|thanks|thank you very much|thanks a lot|well done)$")
 
 
-def small_talk(text: str) -> str | None:
+def _sound_key(word: str) -> str:
+    """A rough spoken form: silent letters dropped, vowels merged ("bought" -> "bat")."""
+    key = word.casefold()
+    for written, spoken in (("gh", ""), ("ph", "f"), ("ck", "k"), ("q", "k"), ("c", "k"),
+                            ("z", "s"), ("wh", "w")):  # fmt: skip
+        key = key.replace(written, spoken)
+    if len(key) > 3 and key.endswith("e"):
+        key = key[:-1]
+    key = re.sub(r"[aeiouy]+", "a", key) if len(key) > 1 else key
+    return re.sub(r"(.)\1+", r"\1", key)
+
+
+def sounds_like(said: str, name: str) -> bool:
+    return bool(said) and _sound_key(said) == _sound_key(name)
+
+
+def small_talk(text: str, assistant_name: str = "") -> str | None:
     """The message key for a question about the assistant itself, or None (D44, D54).
 
     "what is your name", "what is my name", "hello", "how are you", "thank you" are answered
@@ -438,6 +454,16 @@ def small_talk(text: str) -> str | None:
     """
     lowered = re.sub(r"[^a-z' ]", "", text.casefold()).strip()
     lowered = re.sub(r"\s+", " ", lowered)
+    if assistant_name:  # "hi bot", "bot, how are you": the name is not part of the question
+        name = re.sub(r"[^a-z' ]", "", assistant_name.casefold()).split()
+        words = lowered.split()
+        if len(name) == 1:
+            short = len(name[0]) <= 5
+            words = [w for w in words if w != name[0] and not (short and sounds_like(w, name[0]))]
+        lowered = " ".join(words).replace(" ".join(name), "").strip()
+        lowered = re.sub(r"\s+", " ", lowered)
+        if not lowered:
+            return "hello_reply"  # just the name
     if _ASK_YOUR_NAME.match(lowered):
         return "my_name"
     if _ASK_MY_NAME.match(lowered):

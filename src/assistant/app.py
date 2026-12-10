@@ -427,7 +427,7 @@ class Assistant:
         renamed = quick.name_change(text)
         if renamed is not None:
             return self._rename(text, source, renamed[0], renamed[1], epoch)
-        key = quick.small_talk(text)  # "what is your name?", "hello": answered, not guessed
+        key = quick.small_talk(text, self.profile.assistant_name)  # answered, not guessed
         if key is not None:
             profile = self.profile
             reply = self.messages.get(

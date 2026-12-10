@@ -677,3 +677,15 @@ def test_short_name_gets_a_tip(make_assistant: Any) -> None:
     assistant: Assistant = make_assistant()
     assert "Tip:" in assistant.handle("your name is Bot")
     assert "Tip:" not in assistant.handle("your name is Jarvis")
+
+
+@pytest.mark.parametrize(
+    ("said", "start"),
+    [("High bot.", "Hello, Ada. I am bot."), ("bot", "Hello, Ada."),
+     ("Bot, how are you?", "I am working well"), ("but what is your name", "My name is bot."),
+     ("hi bot what is my name", "Your name is Ada.")],
+)  # fmt: skip
+def test_small_talk_with_the_name(make_assistant: Any, said: str, start: str) -> None:
+    assistant: Assistant = make_assistant()
+    assistant.set_names(assistant_name="bot")
+    assert assistant.handle(said).startswith(start)
