@@ -146,6 +146,8 @@ consent_missing: "Client Assistant was not installed with the consent step, so i
 app_title: "Client Assistant"
 label_status: "Status"
 label_input: "Type a request"
+label_ask: "Ask"
+label_confirm_hint: "Your answer:"
 label_send: "Send"
 label_speak: "Speak"
 label_conversation: "Conversation"
