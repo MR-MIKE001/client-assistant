@@ -625,3 +625,19 @@ def test_prompt_mentions_installed_apps_only_when_enabled() -> None:
     off = allowlist.model_copy(update={"installed_apps": InstalledApps(enabled=False)})
     assert "any other app installed" in build_system_prompt(on)
     assert "any other app installed" not in build_system_prompt(off)
+
+
+@pytest.mark.parametrize(
+    ("said", "reply_start"),
+    [("What is your name?", "My name is Assistant."), ("Hey, who are you", "My name is Assistant."),
+     ("what's my name", "Your name is Ada."), ("What do I call you?", "My name is Assistant.")],
+)  # fmt: skip
+def test_name_questions_are_answered(make_assistant: Any, said: str, reply_start: str) -> None:
+    assistant: Assistant = make_assistant()
+    assert assistant.handle(said).startswith(reply_start)
+
+
+def test_name_question_follows_a_new_name(make_assistant: Any) -> None:
+    assistant: Assistant = make_assistant()
+    assistant.handle("your name is Jarvis")
+    assert assistant.handle("what is your name").startswith("My name is Jarvis.")

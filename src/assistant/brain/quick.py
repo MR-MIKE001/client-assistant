@@ -408,6 +408,27 @@ _NOT_A_NAME = {
 _TRAILING = re.compile(r"(?:\s+(?:please|now|from now on|thank you|thanks))+$")
 
 
+_ASK_YOUR_NAME = re.compile(
+    r"^(?:(?:and|so|ok|okay|hey|hi|hello|please|tell me)\s+)*"
+    r"(?:what(?:'s| is) your name|who are you|what (?:do i|should i) call you"
+    r"|what are you called)\b"
+)
+_ASK_MY_NAME = re.compile(
+    r"^(?:(?:and|so|ok|okay|hey|hi|hello|please|tell me)\s+)*"
+    r"(?:what(?:'s| is) my name|who am i|what do you call me)\b"
+)
+
+
+def name_question(text: str) -> str | None:
+    """ "what is your name" -> "assistant"; "what is my name" -> "client" (D44)."""
+    lowered = re.sub(r"[^a-z' ]", "", text.casefold()).strip()
+    if _ASK_YOUR_NAME.match(lowered):
+        return "assistant"
+    if _ASK_MY_NAME.match(lowered):
+        return "client"
+    return None
+
+
 def name_change(text: str) -> tuple[str, str] | None:
     """('client', name) for "call me Michael", ('assistant', name) for "your name is Jarvis"."""
     words = normalise(text)

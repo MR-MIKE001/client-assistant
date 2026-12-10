@@ -427,7 +427,16 @@ class Assistant:
         renamed = quick.name_change(text)
         if renamed is not None:
             return self._rename(text, source, renamed[0], renamed[1], epoch)
-        intent = quick.keep_said_words(self._understand(text), text)
+        name_asked = quick.name_question(text)  # "what is your name?" is answered, not guessed
+        if name_asked is not None:
+            profile = self.profile
+            key = "my_name" if name_asked == "assistant" else "your_name"
+            reply = self.messages.get(
+                key, assistant_name=profile.assistant_name, client_name=profile.client_name
+            )
+            intent: Intent = Answer(action="answer", text=reply)
+        else:
+            intent = quick.keep_said_words(self._understand(text), text)
         self.machine.check_stop(epoch)
 
         if isinstance(intent, Simple) and intent.action == "stop":

@@ -81,6 +81,8 @@ names_saved: "Saved. I will call you {client_name}, and my name is {assistant_na
 names_invalid: "Please type each name using letters, up to 32 characters."
 renamed_client: "All right. I will call you {name}."
 renamed_assistant: "All right. My name is now {name}. Say {name} when you want me."
+my_name: "My name is {assistant_name}. Say {assistant_name} when you want me. You can give me another name: say, your name is, and the new name."
+your_name: "Your name is {client_name}. To change it, say: call me, and your name."
 consequence_default: "This is marked as a sensitive action."
 consequence_create_folder: "Nothing that is already there will be changed."
 consequence_create_file: "Nothing that is already there will be changed."
