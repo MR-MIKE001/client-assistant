@@ -1,3 +1,4 @@
 * text=auto
 *.wav binary
 *.ico binary
+*.pdf binary

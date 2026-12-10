@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import queue
+import re
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -33,7 +34,7 @@ from assistant.config import (
     save_user_setting,
 )
 from assistant.platform_adapter import Platform
-from assistant.profile import Profile
+from assistant.profile import Profile, save_profile
 from assistant.safety.audit import AuditLog
 from assistant.safety.confirm import Confirmer, ConfirmResult, classify_answer, normalise
 from assistant.safety.policy import RATE_LIMITED, Decision, Outcome, Policy
@@ -41,8 +42,14 @@ from assistant.state import InvalidTransition, State, StateMachine, Stopped
 
 log = logging.getLogger(__name__)
 
+# Actions whose target must have been said in the request (D36); D52 adds the ones that write.
+_OPEN_ACTIONS = frozenset(
+    {"open_folder", "open_url", "open_app", "open_file", "create_folder", "create_file", "add_text"}
+)
 # Below this transcription confidence, an action is read back before it runs.
 LOW_CONFIDENCE = 0.6
+# "[insert current date]", "{name}" and the like: template text a model filled in literally.
+_PLACEHOLDER = re.compile(r"\[[^\]]*\]|\{[^}]*\}|<[^>]*>")
 
 
 class Speaker(Protocol):
@@ -131,6 +138,7 @@ class Assistant:
         speaker: Speaker | None = None,
         registry: Registry | None = None,
         now: Callable[[], datetime] = datetime.now,
+        profile_path: Path | None = None,
     ) -> None:
         self.store, self.messages, self.profile = store, messages, profile
         self.policy, self.platform, self.audit = policy, platform, audit
@@ -147,6 +155,8 @@ class Assistant:
         self._speak_lock = threading.Lock()
         self._message_listeners: list[Callable[[str, str], None]] = []
         self._announcements: list[threading.Thread] = []
+        self._profile_path = profile_path  # None: name changes are not saved (tests)
+        self._profile_listeners: list[Callable[[Profile], None]] = []
 
     # ---- observers -------------------------------------------------------------------------
 
@@ -181,6 +191,11 @@ class Assistant:
                 self.speaker.speak(text, speech.rate, speech.volume, speech.voice)
             except Exception:
                 log.exception("speech output failed")
+
+    @property
+    def is_idle(self) -> bool:
+        """No request is waiting or being handled."""
+        return self._queue.unfinished_tasks == 0 and not self._busy.locked()
 
     @property
     def is_speaking(self) -> bool:
@@ -385,15 +400,34 @@ class Assistant:
             spoken = f"{now:%A} {now.day} {now:%B %Y}"
             return Answer(action="answer", text=self.messages.get("date_is", date=spoken))
         try:
-            return self.intents.parse(text)
+            intent = self.intents.parse(text)
         except Exception:
             log.exception("intent source failed")
             return UNKNOWN
+        if isinstance(intent, Answer) and _PLACEHOLDER.search(intent.text):
+            # A template such as "Today's date is [insert current date]" is never said aloud.
+            log.info("model answer had a placeholder: %s", intent.text)
+            return UNKNOWN
+        return intent
+
+    def _notes(self, text: str, intent: Intent) -> list[str]:
+        """Sentences added after a successful action, about what was not done as asked."""
+        notes: list[str] = []
+        if intent.action in ("open_folder", "open_url", "open_app") and quick.mentions_reserved(
+            text
+        ):
+            notes.append(self.messages.get("note_rest_ignored"))
+        if intent.action == "open_url" and "http://" in text.casefold():
+            notes.append(self.messages.get("note_https"))
+        return notes
 
     def _handle(self, text: str, source: str, confidence: float | None, epoch: int) -> str:
         self.machine.to(State.THINKING, epoch)
         self._show("you", text)
-        intent = self._understand(text)
+        renamed = quick.name_change(text)
+        if renamed is not None:
+            return self._rename(text, source, renamed[0], renamed[1], epoch)
+        intent = quick.keep_said_words(self._understand(text), text)
         self.machine.check_stop(epoch)
 
         if isinstance(intent, Simple) and intent.action == "stop":
@@ -403,15 +437,55 @@ class Assistant:
             self.pause(source)
             return self.messages.get("paused", hotkey=self._hotkey_label())
 
-        decision = self.policy.evaluate(intent)
+        # D36/D43: an open action must name its target. A near miss ("calculater") is asked about;
+        # a target nobody mentioned is dropped.
+        guess: Intent | None = None
+        if intent.action in _OPEN_ACTIONS and not quick.grounded(intent, text):
+            if quick.resembles(intent, text):
+                guess = intent
+            else:
+                log.info("model named a target the request did not: %s", intent.model_dump())
+                intent = UNKNOWN
+        decision = self.policy.evaluate(intent if guess is None else UNKNOWN)
+        if guess is None and decision.denied and decision.message_key in Policy.SUGGEST_FOR:
+            guess = self.policy.suggest(intent)
         confirmation: str | None = None
         result, error = "", None
+        asked = False
+
+        if guess is not None:
+            guessed = self.policy.evaluate(guess)
+            if not guessed.denied:
+                outcome = self._confirm(
+                    self.messages.get(
+                        "did_you_mean",
+                        client_name=self.profile.client_name,
+                        action=self._describe(guessed),
+                    ),
+                    epoch,
+                )
+                confirmation = outcome.value
+                if outcome is ConfirmResult.YES:
+                    intent, decision, asked = guess, guessed, True
+                else:
+                    timed_out = outcome is ConfirmResult.TIMEOUT
+                    key = "confirm_timeout" if timed_out else "guess_declined"
+                    reply, result = self.messages.get(key), "cancelled"
+                    self._audit_decision(text, source, guess, guessed, confirmation, result, None)
+                    if reply:
+                        self._reply(reply, epoch)
+                    return reply
+            elif decision.intent == UNKNOWN and not decision.denied:
+                decision = guessed  # report why the near miss cannot be opened
 
         if decision.denied:
-            reply, result = self.messages.get(decision.message_key, **decision.values), "denied"
+            values = dict(decision.values)
+            if decision.message_key == "deny_reserved":
+                values["thing"] = self.messages.get(f"reserved_{intent.action}")
+            reply, result = self.messages.get(decision.message_key, **values), "denied"
         else:
             confirmed = True
-            prompt = self._confirm_prompt(decision, confidence)
+            prompt = "" if asked else self._confirm_prompt(decision, confidence)
             if prompt:
                 outcome = self._confirm(prompt, epoch)
                 confirmation = outcome.value
@@ -424,6 +498,7 @@ class Assistant:
                     self.machine.to(State.ACTING, epoch)
                     reply = self.registry.run(decision, self._context(epoch), confirmed=confirmed)
                     result = "ok"
+                    reply = " ".join([reply, *self._notes(text, intent)]).strip()
                 except (Stopped, InvalidTransition):
                     result, error = "cancelled", "stopped before the action ran"
                     reply = ""
@@ -432,6 +507,21 @@ class Assistant:
                     reply = self.messages.get("handler_error")
                     result, error = "error", f"{type(exc).__name__}: {exc}"
 
+        self._audit_decision(text, source, intent, decision, confirmation, result, error)
+        if reply:
+            self._reply(reply, epoch)
+        return reply
+
+    def _audit_decision(
+        self,
+        text: str,
+        source: str,
+        intent: Intent,
+        decision: Decision,
+        confirmation: str | None,
+        result: str,
+        error: str | None,
+    ) -> None:
         self.audit.write(
             state=self.state.value,
             source=source,
@@ -446,8 +536,45 @@ class Assistant:
             result=result,
             error=error,
         )
-        if reply:
-            self._reply(reply, epoch)
+
+    # ---- names (D44) -------------------------------------------------------------------------
+
+    def on_profile(self, listener: Callable[[Profile], None]) -> None:
+        """Called with the new profile after the client's or the assistant's name changes."""
+        self._profile_listeners.append(listener)
+
+    def set_names(self, client_name: str | None = None, assistant_name: str | None = None) -> None:
+        """Change the names, save them to the user's profile file, and tell listeners."""
+        data = self.profile.model_dump()
+        if client_name:
+            data["client_name"] = client_name.strip()
+        if assistant_name:
+            data["assistant_name"] = assistant_name.strip()
+        profile = Profile.model_validate(data)
+        if profile == self.profile:
+            return
+        self.profile = profile
+        if self._profile_path is not None:
+            save_profile(profile, self._profile_path)
+        for listener in list(self._profile_listeners):
+            listener(profile)
+
+    def _rename(self, text: str, source: str, who: str, name: str, epoch: int) -> str:
+        if who == "client":
+            self.set_names(client_name=name)
+            reply = self.messages.get("renamed_client", name=name)
+        else:
+            self.set_names(assistant_name=name)
+            reply = self.messages.get("renamed_assistant", name=name)
+        self.audit.write(
+            event="profile",
+            state=self.state.value,
+            source=source,
+            transcript=text,
+            result="ok",
+            changed="client_name" if who == "client" else "assistant_name",
+        )
+        self._reply(reply, epoch)
         return reply
 
     def _context(self, epoch: int) -> ActionContext:
@@ -459,18 +586,30 @@ class Assistant:
             check_stop=lambda: self.machine.check_stop(epoch),
             last_reply=lambda: self._last_reply,
             adjust_speech=self.adjust_speech,
+            catalog=self.policy.catalog,
         )
 
     # ---- confirmation ------------------------------------------------------------------------
 
+    def _describe(self, decision: Decision) -> str:
+        action = decision.intent.action
+        key = f"describe_{action}" if f"describe_{action}" in self.messages else "describe_other"
+        if getattr(decision.intent, "text", "") and f"{key}_text" in self.messages:
+            key = f"{key}_text"  # the words to be written are always read back (D52)
+        return self.messages.get(
+            key,
+            name=decision.display_name or action.replace("_", " "),
+            text=getattr(decision.intent, "text", ""),
+        )
+
     def _confirm_prompt(self, decision: Decision, confidence: float | None) -> str:
         """The question to ask before acting, or an empty string when none is needed."""
         action = decision.intent.action
-        key = f"describe_{action}" if f"describe_{action}" in self.messages else "describe_other"
-        described = self.messages.get(key, name=decision.display_name or action.replace("_", " "))
+        described = self._describe(decision)
         name = self.profile.client_name
         if decision.outcome is Outcome.CONFIRM:
-            consequence = self.messages.get("consequence_default")
+            own = f"consequence_{action}"
+            consequence = self.messages.get(own if own in self.messages else "consequence_default")
             return self.messages.get(
                 "confirm_prompt", client_name=name, action=described, consequence=consequence
             )

@@ -10,7 +10,9 @@ URL_DENIED = "That website is not on your approved list."
 
 
 def test_open_allowed_site(assistant: Assistant, platform: Any) -> None:
-    assert assistant.handle("go to nimc.gov.ng") == "Done. nimc.gov.ng is open in your browser."
+    assert (
+        assistant.handle("go to nimc.gov.ng") == "Done. I have opened nimc.gov.ng in your browser."
+    )
     assert platform.calls == [("open_url", "https://nimc.gov.ng")]
 
 

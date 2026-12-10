@@ -13,12 +13,16 @@ class Profile(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     client_name: str = Field(min_length=1, max_length=64)
+    # What the person calls the assistant. With no wake model, saying it starts listening.
+    assistant_name: str = Field(default="Assistant", min_length=1, max_length=32)
     greeting: str = Field(default="Hello, {client_name}. How can I help?", max_length=300)
     preferred_speech_rate: float = Field(default=1.0, ge=RATE_MIN, le=RATE_MAX)
     language: str = "en-GB"
 
     def greeting_text(self) -> str:
-        text = self.greeting.replace("{client_name}", self.client_name)
+        text = self.greeting.replace("{client_name}", self.client_name).replace(
+            "{assistant_name}", self.assistant_name
+        )
         # E8: the name must be in the greeting even if the template forgot it.
         return text if self.client_name in text else f"{self.client_name}. {text}"
 
@@ -41,3 +45,19 @@ def load_profile(path: Path | None = None) -> Profile:
             except ValueError as exc:
                 raise ConfigError(f"{candidate} is invalid: {exc}") from exc
     raise ConfigError("no profile file was found")
+
+
+def user_profile_path() -> Path:
+    return data_dir() / "profile.yaml"
+
+
+def save_profile(profile: Profile, path: Path | None = None) -> None:
+    """Save to the user's own profile file, which load_profile reads first."""
+    import yaml
+
+    target = path or user_profile_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = profile.model_dump(exclude_defaults=False)
+    tmp = target.with_suffix(".tmp")
+    tmp.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    tmp.replace(target)

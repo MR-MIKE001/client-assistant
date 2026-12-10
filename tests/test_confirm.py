@@ -114,7 +114,7 @@ def test_new_request_while_pending_is_refused(
     risky.submit("open Documents", "typed")
     wait_for(lambda: risky.confirmer.pending)
     risky.submit("open Downloads", "typed")
-    wait_for(lambda: "Please answer the question first." in speaker.spoken)
+    wait_for(lambda: "Sorry, I did not catch that. Please say yes or no." in speaker.spoken)
     risky.submit("no", "typed")
     risky.wait_idle()
     assert platform.calls == []
@@ -137,7 +137,7 @@ def test_stop_cancels_a_pending_confirmation(risky: Assistant, platform: Any) ->
 def test_delete_is_always_refused(assistant: Assistant, platform: Any, speaker: Any) -> None:
     """Owner decision: version 1 refuses outright and asks no question."""
     reply = assistant.handle("Delete my Downloads")
-    assert reply == "I cannot do that yet. Deleting and changing files will come later."
+    assert reply == "I cannot delete files or folders yet. That will come in a later version."
     assistant.handle("yes")
     assert platform.calls == []
     assert not assistant.confirmer.pending
@@ -205,3 +205,16 @@ def test_pause_and_resume(assistant: Assistant, platform: Any) -> None:
     assistant.submit("open Documents", "typed")
     assistant.wait_idle()
     assert len(platform.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("Yes, please do.", True), ("Okay.", True), ("Yeah, sure.", True), ("Go ahead.", True),
+     ("Uh, yes.", True), ("That's right.", True), ("No, don't.", False), ("Nope.", False),
+     ("Don't do it.", False), ("Yes, but wait.", None), ("Yes, no.", None),
+     ("I said yes to open it and then do something much longer", None),
+     ("Assistant.", None), ("the weather is nice", None)],
+)  # fmt: skip
+def test_spoken_answers(text: str, expected: bool | None) -> None:
+    """D53: what the recogniser writes for a spoken answer; doubt never counts as yes."""
+    assert classify_answer(text) is expected

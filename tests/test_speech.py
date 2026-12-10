@@ -148,7 +148,7 @@ def test_round_trip(assistant: Assistant, speaker: Any, platform: Any, source: s
             loop.push_to_talk("hotkey")
         else:
             wake.fire.set()
-        wait_for(lambda: speaker.spoken == ["Done. Documents is open."])
+        wait_for(lambda: speaker.spoken == ["Done. I have opened the Documents folder."])
         assert len(platform.calls) == 1
         entry = [e for e in assistant.audit.entries() if e["event"] == "decision"][-1]
         assert entry["source"] == source
@@ -223,15 +223,55 @@ def test_spoken_confirmation(make_assistant: Any, allowlist: Allowlist, platform
 
     assistant = make_assistant(policy=Policy(allowlist, ("open_folder",)), confirm_timeout=5)
     assistant.start_worker()
-    stt = FakeStt("open Documents")
+    stt = AnswerStt("open Documents")
     mic = FakeMic()
-    loop = VoiceLoop(assistant, mic, stt)
+    cues: list[float] = []
+    loop = VoiceLoop(assistant, mic, stt, cue=lambda: cues.append(time.monotonic()))
     loop.start()
     try:
         loop.push_to_talk()
         mic.say(tone(0.5))
         wait_for(lambda: assistant.confirmer.pending)
-        stt.text = "yes"
+        wait_for(lambda: len(cues) == 2)  # D53: a tone says "answer now", as for any request
+        stt.text = "Yes, please do."
+        mic.say(tone(0.4))
+        wait_for(lambda: len(platform.calls) == 1)
+        assert stt.answers == 1  # heard with the yes/no hint, not the names hint
+    finally:
+        loop.close()
+
+
+class AnswerStt(FakeStt):
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.answers = 0
+
+    def transcribe_answer(self, audio: Any) -> tuple[str, float]:
+        self.answers += 1
+        return self.transcribe(audio)
+
+
+def test_unclear_answer_asks_again_and_keeps_listening(
+    make_assistant: Any, allowlist: Allowlist, platform: Any, speaker: Any
+) -> None:
+    from assistant.safety.policy import Policy
+
+    assistant = make_assistant(policy=Policy(allowlist, ("open_folder",)), confirm_timeout=8)
+    assistant.start_worker()
+    stt = AnswerStt("open Documents")
+    mic = FakeMic()
+    cues: list[float] = []
+    loop = VoiceLoop(assistant, mic, stt, cue=lambda: cues.append(time.monotonic()))
+    loop.start()
+    try:
+        loop.push_to_talk()
+        mic.say(tone(0.5))
+        wait_for(lambda: len(cues) == 2)
+        stt.text = "the weather is nice"
+        mic.say(tone(0.4))
+        wait_for(lambda: "Sorry, I did not catch that. Please say yes or no." in speaker.spoken)
+        wait_for(lambda: len(cues) == 3)  # listening again, with a tone
+        stt.text = "okay"
         mic.say(tone(0.4))
         wait_for(lambda: len(platform.calls) == 1)
     finally:
@@ -342,7 +382,7 @@ def test_spoken_round_trip_with_real_recogniser(
         loop.push_to_talk("hotkey")
         mic.say(load_wav("open_documents"))
         wait_for(lambda: bool(speaker.spoken), timeout=30)
-        assert speaker.spoken == ["Done. Documents is open."]
+        assert speaker.spoken == ["Done. I have opened the Documents folder."]
     finally:
         loop.close()
 

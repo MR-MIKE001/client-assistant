@@ -107,7 +107,10 @@ def test_greeting_always_has_the_name() -> None:
 
 
 def test_message_values_are_not_templates(messages: Messages) -> None:
-    assert messages.get("folder_opened", name="{client_name}") == "Done. {client_name} is open."
+    assert (
+        messages.get("folder_opened", name="{client_name}")
+        == "Done. I have opened the {client_name} folder."
+    )
 
 
 def test_every_message_key_used_in_code_exists(messages: Messages) -> None:

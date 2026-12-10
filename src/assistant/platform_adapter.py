@@ -7,7 +7,9 @@ already approved the exact folder, URL or executable before a method is called.
 from __future__ import annotations
 
 import contextlib
+import json
 import os
+import re
 import subprocess  # nosec
 import sys
 from pathlib import Path
@@ -19,8 +21,20 @@ class Platform(Protocol):
     def open_url(self, url: str) -> None: ...
     def launch(self, executable: Path) -> None: ...
     def open_text_file(self, path: Path) -> None: ...
+    def open_document(self, path: Path) -> None: ...
     def set_start_with_login(self, enabled: bool, command: str) -> None: ...
     def spawn_pipe(self, command: list[str]) -> subprocess.Popen[bytes]: ...
+    def list_apps(self) -> list[tuple[str, str]]: ...
+    def launch_app_id(self, app_id: str) -> None: ...
+
+
+# An app ID from Windows' app list: a package family name, a known-folder path or a name.
+# No quotes, no command separators, no switches.
+_APP_ID = re.compile(r"^[A-Za-z0-9{}][A-Za-z0-9 _.!{}\\\-()&+,'~]{0,259}$")
+
+
+def valid_app_id(app_id: str) -> bool:
+    return bool(_APP_ID.match(app_id)) and ".." not in app_id
 
 
 class WindowsPlatform:
@@ -42,6 +56,14 @@ class WindowsPlatform:
             raise ValueError("only https URLs can be opened")
         os.startfile(url)  # noqa: S606
 
+    def open_document(self, path: Path) -> None:
+        """Open a document in the program Windows uses for it. Never a program or script."""
+        from assistant.config import NEVER_OPEN
+
+        if not path.is_absolute() or not path.is_file() or path.suffix.lower() in NEVER_OPEN:
+            raise ValueError("not a document")
+        os.startfile(path, "open")  # noqa: S606
+
     def launch(self, executable: Path) -> None:
         if not executable.is_absolute() or not executable.is_file():
             raise FileNotFoundError(str(executable))
@@ -62,6 +84,41 @@ class WindowsPlatform:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+
+    def list_apps(self) -> list[tuple[str, str]]:
+        """(name, app ID) for every app in Windows' own app list, including Store apps."""
+        powershell = self._windows_dir() / "System32" / "WindowsPowerShell" / "v1.0"
+        result = subprocess.run(  # noqa: S603
+            [
+                str(powershell / "powershell.exe"),
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+                " Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress",
+            ],
+            shell=False,
+            capture_output=True,
+            timeout=30,
+            check=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        data = json.loads(result.stdout.decode("utf-8-sig") or "[]")
+        rows = data if isinstance(data, list) else [data]
+        return [
+            (str(row["Name"]), str(row["AppID"]))
+            for row in rows
+            if isinstance(row, dict) and row.get("Name") and row.get("AppID")
+        ]
+
+    def launch_app_id(self, app_id: str) -> None:
+        """Start an app from Windows' app list. Explorer resolves the ID; no shell is used."""
+        if not valid_app_id(app_id):
+            raise ValueError("not a valid app ID")
+        explorer = self._windows_dir() / "explorer.exe"
+        subprocess.Popen(  # noqa: S603
+            [str(explorer), "shell:AppsFolder\\" + app_id], shell=False, close_fds=True
         )
 
     def set_start_with_login(self, enabled: bool, command: str) -> None:

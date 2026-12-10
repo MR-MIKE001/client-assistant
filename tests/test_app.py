@@ -10,14 +10,14 @@ import yaml
 from assistant.app import Assistant
 
 ALL_INTENTS = {
-    "open Documents": "Done. Documents is open.",
-    "go to gov.ng": "Done. gov.ng is open in your browser.",
-    "open notepad": "Done. Notepad is open.",
+    "open Documents": "Done. I have opened the Documents folder.",
+    "go to gov.ng": "Done. I have opened gov.ng in your browser.",
+    "open notepad": "Done. I have opened Notepad.",
     "status": "Ada, I can open folders in Documents, Downloads, Desktop.",
     "repeat that": "I have not said anything yet.",
     "what time is it?": "It is 3:05 PM.",
     "gibberish words": "Sorry, I did not understand.",
-    "delete my files": "I cannot do that yet.",
+    "delete my files": "I cannot delete files or folders yet.",
     "speak slower": "I will speak slower.",
     "pause": "Paused.",
     "stop": "Stopped.",
@@ -47,7 +47,7 @@ def test_repeat_that(assistant: Assistant, speaker: Any) -> None:
     assistant.handle("open Documents")
     assistant.handle("repeat that")
     assistant.handle("say that again")
-    assert speaker.spoken == ["Done. Documents is open."] * 3
+    assert speaker.spoken == ["Done. I have opened the Documents folder."] * 3
 
 
 def test_speak_slower_is_applied_and_persisted(

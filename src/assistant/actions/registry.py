@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from assistant.brain.schemas import KNOWN_ACTIONS, RESERVED_ACTIONS
 from assistant.config import Allowlist, Messages
 from assistant.platform_adapter import Platform
 from assistant.profile import Profile
 from assistant.safety.policy import Decision, Outcome
+
+if TYPE_CHECKING:
+    from assistant.app_catalog import AppCatalog
 
 
 @dataclass
@@ -24,6 +27,7 @@ class ActionContext:
     check_stop: Callable[[], None]
     last_reply: Callable[[], str]
     adjust_speech: Callable[[str], str]
+    catalog: AppCatalog | None = None
 
 
 Handler = Callable[[Decision, ActionContext], str]
@@ -66,6 +70,10 @@ def build_registry(**overrides: Any) -> Registry:
         "open_folder": files.open_folder,
         "open_url": browser.open_url,
         "open_app": apps.open_app,
+        "open_file": files.open_file,
+        "create_folder": files.create_folder,
+        "create_file": files.create_file,
+        "add_text": files.add_text,
         "status": system.status,
         "repeat_last": system.repeat_last,
         "answer": system.answer,

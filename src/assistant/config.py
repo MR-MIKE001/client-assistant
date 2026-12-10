@@ -27,7 +27,7 @@ _ENV_VAR = re.compile(r"%([A-Za-z_][A-Za-z0-9_()]*)%")
 # The only keys a user settings file may override: section -> allowed keys.
 USER_SECTIONS: dict[str, frozenset[str]] = {
     "app": frozenset({"start_with_login"}),
-    "activation": frozenset({"wake_enabled"}),
+    "activation": frozenset({"wake_enabled", "follow_up_s"}),
     "speech_output": frozenset({"voice", "rate", "volume"}),
     "ui": frozenset({"large_text", "high_contrast"}),
 }
@@ -103,7 +103,11 @@ class ActivationSection(_Frozen):
     wake_enabled: bool = True
     hotkey_enabled: bool = True
     wake_model: str = "models/wake/hey_assistant.onnx"
+    # With no wake model, listen for the assistant's own name (profile.assistant_name) instead.
+    wake_by_name: bool = True
     listening_tone: bool = True
+    # After a spoken request is answered, listen this long for a follow-up. 0 turns it off.
+    follow_up_s: float = Field(default=8, ge=0, le=30)
 
 
 class SpeechInputSection(_Frozen):
@@ -131,7 +135,7 @@ class LlmSection(_Frozen):
 
     max_tokens: int = Field(default=160, ge=16)
     temperature: float = Field(default=0.1, ge=0, le=2)
-    timeout_s: float = Field(default=8, gt=0)
+    timeout_s: float = Field(default=12, gt=0)
 
 
 class ConfirmSection(_Frozen):
@@ -187,8 +191,11 @@ class Websites(_Frozen):
     enabled: bool = True
     allowed_schemes: tuple[Literal["https"], ...] = ("https",)
     allowed_domains: tuple[str, ...] = ()
+    # D47: any https website, except those in blocked_domains. Same address checks as always.
+    allow_any: bool = False
+    blocked_domains: tuple[str, ...] = ()
 
-    @field_validator("allowed_domains")
+    @field_validator("allowed_domains", "blocked_domains")
     @classmethod
     def _domains(cls, value: tuple[str, ...]) -> tuple[str, ...]:
         pattern = re.compile(r"^(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$")
@@ -206,10 +213,57 @@ class AllowedApp(_Frozen):
     _check = field_validator("executable", mode="before")(_absolute)
 
 
+class InstalledApps(_Frozen):
+    """Apps found in Windows' own app list (Start menu, including Store apps)."""
+
+    enabled: bool = False
+    # An app is blocked when its name or launch ID contains one of these (case-insensitive).
+    blocked: tuple[str, ...] = ()
+
+
+_DOCUMENT_TYPES = (
+    ".txt", ".rtf", ".doc", ".docx", ".odt", ".xls", ".xlsx", ".ods", ".csv",
+    ".ppt", ".pptx", ".odp", ".pdf", ".md",
+)  # fmt: skip
+# Files that run code when opened. They can never be opened as documents, whatever the config.
+NEVER_OPEN = frozenset({
+    ".exe", ".com", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf",
+    ".wsh", ".msi", ".msp", ".scr", ".pif", ".lnk", ".url", ".hta", ".cpl", ".msc", ".reg",
+    ".jar", ".py", ".pyw", ".dll", ".sys", ".inf", ".docm", ".dotm", ".xlsm", ".xltm", ".xlam",
+    ".pptm", ".potm", ".ppam", ".appref-ms", ".application", ".settingcontent-ms",
+})  # fmt: skip
+
+
+class Files(_Frozen):
+    """D48: open a document from an approved folder in its own program, to read or edit it."""
+
+    enabled: bool = False
+    types: tuple[str, ...] = _DOCUMENT_TYPES
+    # D52: create folders and plain-text files, and add lines to the end of a text file. Never
+    # overwrites, removes text, renames, moves or deletes. Always asks first (fixed in code).
+    create: bool = False
+    add_text: bool = False
+
+    @field_validator("types")
+    @classmethod
+    def _types(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        cleaned = tuple("." + item.strip().lower().lstrip(".") for item in value)
+        for item in cleaned:
+            if item in NEVER_OPEN or not re.match(r"^\.[a-z0-9]{1,8}$", item):
+                raise ValueError(f"cannot allow files of type {item!r}")
+        return cleaned
+
+
+# The only files the assistant itself writes: plain text, so a line added can never break one.
+WRITABLE_TYPES = (".txt", ".md", ".csv")
+
+
 class Allowlist(_Frozen):
     folder_roots: tuple[FolderRoot, ...] = ()
     websites: Websites = Websites()
     apps: tuple[AllowedApp, ...] = ()
+    installed_apps: InstalledApps = InstalledApps()
+    files: Files = Files()
     risky_actions: tuple[str, ...] = ()
 
 

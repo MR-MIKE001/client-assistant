@@ -106,7 +106,12 @@ class WorkerIntentSource:
                 self.ready.set()
                 continue
             with self._arrived:
-                self._results[int(message["id"])] = message.get("output")
+                job = int(message["id"])
+                if job in self._cancelled:
+                    # The app gave up on this request (timeout or stop); nobody will collect it.
+                    self._cancelled.discard(job)
+                    continue
+                self._results[job] = message.get("output")
                 self._arrived.notify_all()
         if not self.ready.is_set():
             self.failed = "language model process ended"
@@ -138,6 +143,9 @@ class WorkerIntentSource:
                 self._arrived.wait(min(left, 0.05))
             output = self._results.pop(job, None)
             done = job not in self._cancelled and output is not None
+            if self._active == job:
+                # So a later stop does not "cancel" a request that has already finished.
+                self._active = None
         if not done and job not in self._cancelled and time.monotonic() >= deadline:
             self._cancel_job(job)
             if self._on_timeout:

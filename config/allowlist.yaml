@@ -16,10 +16,90 @@ websites:
     - gov.ng
     - "*.gov.ng"
     # - bankname.example     # replace with the real bank domain per client
+  # true: any https website on the internet may be opened, not only those above. Addresses are
+  # still checked: https only, no passwords in the address, no IP numbers or local network names.
+  # Set to false to allow only the list above.
+  allow_any: true
+  # Never opened, even when allow_any is true. Same format as allowed_domains.
+  blocked_domains: []
+    # - casino.example
+    # - "*.casino.example"
+# Documents in the folders above can be opened in their own program (Word, Notepad, Excel...) to
+# read or edit them: "edit my shopping list". Programs, scripts and macro documents never open.
+files:
+  enabled: true
+  # The assistant may create new folders and new text files (.txt) inside the folders above,
+  # and add a line to the end of a .txt, .md or .csv file ("add buy milk to my shopping list").
+  # It always reads back what it will do and waits for yes. It never replaces, removes or
+  # renames anything. Set to false to turn either off.
+  create: true
+  add_text: true
+  types: [.txt, .rtf, .doc, .docx, .odt, .xls, .xlsx, .ods, .csv, .ppt, .pptx, .odp, .pdf, .md]
 apps:
   # Executable paths must be absolute, so that nothing else on PATH can take their place.
   - name: notepad
     executable: "C:/Windows/System32/notepad.exe"
   - name: calculator
     executable: "C:/Windows/System32/calc.exe"
+# Every other app installed on the computer, as Windows lists it in the Start menu (including
+# Microsoft Store apps such as WhatsApp). Set enabled to false to allow only the apps above.
+installed_apps:
+  enabled: true
+  # Never opened, whatever is said. An app is blocked when its name or Windows app ID contains one
+  # of these as a whole word. They can change or damage the system, or let someone else take
+  # control of the computer.
+  blocked:
+    # command lines and scripting
+    - command prompt
+    - cmd
+    - powershell
+    - terminal
+    - bash
+    - wsl
+    - ubuntu
+    - psql
+    - sql shell
+    - developer
+    - run
+    # system and administration tools
+    - registry
+    - regedit
+    - task manager
+    - task scheduler
+    - services
+    - computer management
+    - local security policy
+    - system configuration
+    - msconfig
+    - windows tools
+    - control panel
+    - windows security
+    - firewall
+    - event viewer
+    - disk cleanup
+    - defragment
+    - recovery drive
+    - memory diagnostic
+    - performance monitor
+    - resource monitor
+    - odbc
+    - iscsi
+    - print management
+    - network adapter
+    - reset preferences
+    - reload configuration
+    - power automate
+    # installing and removing programs
+    - install
+    - installer
+    - uninstall
+    - setup
+    - install manager
+    - stack builder
+    # remote control (often used by scammers)
+    - quick assist
+    - remote desktop
+    - ultraviewer
+    - anydesk
+    - teamviewer
 risky_actions: [delete_path, move_path, overwrite_path, install_app, change_setting]

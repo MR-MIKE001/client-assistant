@@ -10,19 +10,26 @@ model file is missing.
 from __future__ import annotations
 
 import re
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from assistant.brain.schemas import (
     UNKNOWN,
+    AddText,
     AdjustSpeech,
+    CreateFile,
+    CreateFolder,
     Intent,
     OpenApp,
+    OpenFile,
     OpenFolder,
     OpenUrl,
     Reserved,
     Simple,
 )
 from assistant.config import Allowlist
+
+if TYPE_CHECKING:
+    from assistant.app_catalog import AppCatalog
 from assistant.safety.confirm import normalise
 
 
@@ -42,8 +49,39 @@ _SPEECH: dict[str, set[str]] = {
     "quieter": {"speak quieter", "quieter", "speak more quietly", "volume down", "softer"},
 }
 RESUME = {"resume", "start", "start again", "continue", "wake up"}
-_TIME = {"what time is it", "what is the time", "whats the time", "tell me the time"}
-_DATE = {"what is the date", "whats the date", "what day is it", "what is todays date"}
+_TIME = {
+    "what time is it",
+    "what is the time",
+    "whats the time",
+    "tell me the time",
+    "time",
+    "the time",
+    "what time",
+}
+_DATE = {
+    "what is the date",
+    "whats the date",
+    "what day is it",
+    "what is todays date",
+    "whats todays date",
+    "todays date",
+    "the date",
+    "date",
+    "what date is it",
+    "what is the day",
+    "whats the day",
+    "what day is today",
+    "which day is today",
+    "what is today",
+    "whats today",
+    "what day of the week is it",
+}
+# Polite or filler words around a clock question: "please can you tell me what is the date today".
+_CLOCK_PREFIX = re.compile(
+    r"^(?:(?:please|abeg|kindly|ehm|erm|so|ok|okay|hello|hi|assistant)\s+)*"
+    r"(?:(?:can|could|will|would) you (?:please )?)?(?:(?:tell|give) me\s+)?"
+)
+_CLOCK_SUFFIX = re.compile(r"(?:\s+(?:today|now|right now|please|for me|abeg|again))+$")
 
 
 def is_stop(text: str) -> bool:
@@ -53,9 +91,108 @@ def is_stop(text: str) -> bool:
 def clock_question(text: str) -> str | None:
     """'time' or 'date' when the request is a clock question; a model cannot know the time."""
     words = normalise(text)
-    if words in _TIME:
-        return "time"
-    return "date" if words in _DATE else None
+    core = _CLOCK_SUFFIX.sub("", _CLOCK_PREFIX.sub("", words)).strip()
+    for candidate in (words, core):
+        if candidate in _TIME:
+            return "time"
+        if candidate in _DATE:
+            return "date"
+    return None
+
+
+# Words that mean the request also asked for something version 1 never does.
+_RESERVED_MENTION = re.compile(
+    r"\b(delete|del|remove|erase|format|move|rename|overwrite|install|uninstall)\b"
+)
+
+
+def mentions_reserved(text: str) -> bool:
+    """True when a request names a reserved action, e.g. 'open notepad; del C:\\*'."""
+    return bool(_RESERVED_MENTION.search(text.lower()))
+
+
+def _spoken_form(text: str) -> str:
+    """Lower case, with 'nimc dot gov dot ng' and 'gov . ng' written as 'nimc.gov.ng'."""
+    lowered = text.casefold()
+    return re.sub(r"\s*(?:\.|\bdot\b)\s*(?=[a-z0-9])", ".", lowered)
+
+
+def grounded(intent: Intent, text: str) -> bool:
+    """Whether the request itself names what an open action would open.
+
+    The language model can invent a target for a vague request ("erm, that one") from the
+    examples it was given. An open action runs only when its site, app or folder was said.
+    """
+    said = _spoken_form(text)
+    if isinstance(intent, OpenUrl):
+        if intent.url.casefold() in text.casefold():
+            return True  # said exactly; the policy decides whether it may open
+        host = re.sub(r"^[a-z][a-z0-9+.\-]*://", "", intent.url.casefold())
+        host = re.split(r"[/:?#]", host, maxsplit=1)[0].removeprefix("www.")
+        return bool(host) and host in said
+    if isinstance(intent, OpenApp):
+        name = intent.name.casefold().strip()
+        if not name:
+            return False
+        if name in said:
+            return True
+        # "calc" for calculator, "notepads" for notepad
+        words = re.findall(r"[a-z0-9]{4,}", said)
+        return any(name.startswith(word) or word.startswith(name) for word in words)
+    if isinstance(intent, OpenFolder):
+        names = [intent.root, *re.split(r"[\\/]", intent.subpath)]
+        for name in (n.casefold().strip() for n in names):
+            if name and (name in said or (len(name) > 3 and name.rstrip("s") in said)):
+                return True
+        return False
+    if isinstance(intent, OpenFile):
+        return _said_any(intent.name, said)
+    # D52: what is written must have been said: the new name, and every word of added text.
+    if isinstance(intent, CreateFolder):
+        parts = [part for part in re.split(r"[\\/]", intent.subpath) if part.strip()]
+        return bool(parts) and _said_any(parts[-1], said)
+    if isinstance(intent, CreateFile):
+        return _said_any(intent.name, said) and _said_all(intent.text, said)
+    if isinstance(intent, AddText):
+        return (
+            _said_any(intent.name, said)
+            and bool(intent.text.strip())
+            and _said_all(intent.text, said)
+        )
+    return True
+
+
+def _said_any(name: str, said: str) -> bool:
+    words = [w for w in re.findall(r"[a-z0-9]+", name.casefold()) if len(w) >= 3]
+    words = words or re.findall(r"[a-z0-9]+", name.casefold())
+    return bool(words) and any(re.search(rf"\b{w}\b", said) for w in words)
+
+
+def _said_all(text: str, said: str) -> bool:
+    """Every word to be written was in the request, so the model cannot add words of its own."""
+    heard = set(re.findall(r"[a-z0-9']+", said))
+    return all(w in heard for w in re.findall(r"[a-z0-9']+", text.casefold()))
+
+
+def keep_said_words(intent: Intent, text: str) -> Intent:
+    """Words to be written are only the person's own (D52).
+
+    The model sometimes adds a word ("put tomatoes on my list" -> "buy tomatoes") or repeats
+    the file name as its contents. Words that were not said are dropped here, before the
+    grounding check, so the read-back is exactly what was said.
+    """
+    if not isinstance(intent, AddText | CreateFile) or not intent.text:
+        return intent
+    heard = set(re.findall(r"[a-z0-9']+", _spoken_form(text)))
+    kept = [w for w in intent.text.split() if set(re.findall(r"[a-z0-9']+", w.casefold())) <= heard]
+    words = " ".join(kept)
+    if isinstance(intent, CreateFile) and _file_key(words) == _file_key(intent.name):
+        words = ""  # "a file called groceries": the name, not the contents
+    return intent.model_copy(update={"text": words})
+
+
+def _file_key(name: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", name.casefold()))
 
 
 def control_intent(text: str) -> Intent | None:
@@ -83,9 +220,37 @@ _RESERVED_WORDS: tuple[tuple[str, str], ...] = (
 )
 
 
+# D48: "edit my shopping list", "open the budget document"
+_EDIT = re.compile(r"^(?:please )?(?:edit|write in|type in|work on) (?:the |my )?(.+?)$", re.I)
+_DOCUMENT = re.compile(
+    r"^(?:please )?(?:open|show|read)(?: up)? (?:the |my )?(.+?) (?:file|document|doc)$", re.I
+)
+
+
+# D52: "make a folder called Receipts in Documents", "create a file called shopping list
+# saying eggs and bread", "add buy milk to my shopping list"
+_NEW_FOLDER = re.compile(
+    r"^(?:please )?(?:create|make)(?: me)?(?: a)?(?: new)? folder(?: called| named)? (.+?)"
+    r"(?: (?:in|inside) (?:my |the )?(.+?)(?: folder)?)?$",
+    re.I,
+)
+_NEW_FILE = re.compile(
+    r"^(?:please )?(?:create|make|start)(?: me)?(?: a)?(?: new)? (?:text )?(?:file|document|note)"
+    r"(?: called| named)? (.+?)(?: (?:in|inside) (?:my |the )?(\w+)(?: folder)?)?"
+    r"(?:,? (?:saying|that says|with the words|with) (.+))?$",
+    re.I,
+)
+_ADD_TEXT = re.compile(
+    r"^(?:please )?(?:add|write|put) (.+?) (?:to|in|into|on|at the end of) (?:my |the )?(.+?)"
+    r"(?: file| document)?$",
+    re.I,
+)
+
+
 class RuleIntentSource:
-    def __init__(self, allowlist: Allowlist) -> None:
+    def __init__(self, allowlist: Allowlist, catalog: AppCatalog | None = None) -> None:
         self._allow = allowlist
+        self._catalog = catalog
 
     def cancel(self) -> None:
         return None
@@ -104,22 +269,73 @@ class RuleIntentSource:
             return None
         if isinstance(intent, OpenApp):
             names = {app.name.casefold() for app in self._allow.apps}
-            return intent if intent.name.casefold() in names else None
+            if intent.name.casefold() in names:
+                return intent
+            catalog = self._catalog
+            # "open chrome": an installed (or blocked) app, named plainly. The policy decides.
+            if (
+                catalog is not None
+                and catalog.enabled
+                and catalog.ready.is_set()
+                and (catalog.find(intent.name) or catalog.find_blocked(intent.name))
+            ):
+                return intent
+            return None
         if isinstance(intent, OpenFolder):
             roots = {root.name.casefold() for root in self._allow.folder_roots}
             plain = re.match(
                 r"^(?:please )?open (?:my |the )?(\w+)(?: folder)?$", text.strip(" .!?"), re.I
             )
             return intent if plain and plain.group(1).casefold() in roots else None
+        if isinstance(intent, OpenFile | CreateFolder | CreateFile | AddText):
+            return intent  # the policy checks the place and the name; writing asks first
         if isinstance(intent, Reserved | OpenUrl):
             return None
         return intent if intent.action != "unknown" else None
+
+    def _root(self, where: str) -> str:
+        """ "in Documents" names a root; "in Invoices" is a folder inside the first root."""
+        roots = {root.name.casefold(): root.name for root in self._allow.folder_roots}
+        first = where.replace("/", "\\").split("\\")[0].casefold()
+        return roots.get(first, "")
+
+    def _inside(self, where: str, name: str) -> str:
+        parts = [p for p in where.replace("/", "\\").split("\\") if p]
+        if parts and self._root(where):
+            parts = parts[1:]
+        return "\\".join([*parts, name] if name else parts)
 
     def _parse(self, text: str) -> Intent:
         lowered = text.lower()
         for pattern, action in _RESERVED_WORDS:
             if re.search(pattern, lowered):
                 return Reserved.model_validate({"action": action})
+        files = self._allow.files
+        made = _NEW_FOLDER.match(text)
+        if made and files.create:
+            name, where = made.group(1).strip(), (made.group(2) or "").strip()
+            return CreateFolder(
+                action="create_folder", root=self._root(where), subpath=self._inside(where, name)
+            )
+        made = _NEW_FILE.match(text)
+        if made and files.create:
+            name, where = made.group(1).strip(), (made.group(2) or "").strip()
+            words = (made.group(3) or "").strip()
+            return CreateFile(
+                action="create_file",
+                root=self._root(where),
+                subpath=self._inside(where, ""),
+                name=name,
+                text=words,
+            )
+        added = _ADD_TEXT.match(text)
+        if added and files.add_text:
+            return AddText(
+                action="add_text", name=added.group(2).strip(), text=added.group(1).strip()
+            )
+        document = _EDIT.match(text) or _DOCUMENT.match(text)
+        if document and self._allow.files.enabled:
+            return OpenFile(action="open_file", name=document.group(1).strip())
         match = re.match(
             r"^(?:please )?(?:open|show|go to|visit)(?: up)? (?:the |my )?(.+)$", text, re.I
         )
@@ -141,3 +357,69 @@ class RuleIntentSource:
         if folder != thing and roots:
             return OpenFolder(action="open_folder", root=next(iter(roots.values())), subpath=folder)
         return OpenApp(action="open_app", name=thing)
+
+
+def resembles(intent: Intent, text: str) -> bool:
+    """Whether the request sounds like the target: "calculater" for calculator.
+
+    Used when ``grounded`` fails, so a near miss is asked about ("Did you mean ...?") instead of
+    being dropped, while a target nobody mentioned at all is still dropped.
+    """
+    import difflib
+
+    if isinstance(intent, OpenUrl):
+        host = re.sub(r"^[a-z][a-z0-9+.\-]*://", "", intent.url.casefold())
+        host = re.split(r"[/:?#]", host, maxsplit=1)[0].removeprefix("www.")
+        targets = [host.replace(".", ""), host.split(".")[0]]
+    elif isinstance(intent, OpenApp | OpenFile | AddText):
+        targets = [intent.name, *intent.name.split()]
+    elif isinstance(intent, OpenFolder):
+        targets = [intent.root, *re.split(r"[\\/]", intent.subpath)]
+    else:
+        return False
+    keys = [re.sub(r"[^a-z0-9]", "", t.casefold()) for t in targets]
+    keys = [k for k in keys if len(k) >= 3]
+    said = re.findall(r"[a-z0-9]+", _spoken_form(text))
+    pieces = {"".join(said[i : i + n]) for n in (1, 2, 3) for i in range(len(said) - n + 1)}
+    return any(
+        difflib.SequenceMatcher(None, key, piece).ratio() >= 0.75
+        for key in keys
+        for piece in pieces
+        if len(piece) >= 3
+    )
+
+
+# ---- names (D44) ---------------------------------------------------------------------------
+
+_CALL_ME = re.compile(
+    r"^(?:please |ok |okay |so )*(?:from now on )?(?:you can |please )?"
+    r"(?:call me|my name is|i am called|im called|address me as) (?P<name>.+)$"
+)
+_CALL_YOU = re.compile(
+    r"^(?:please |ok |okay |so )*(?:from now on )?"
+    r"(?:(?:i will|ill|i want to|i would like to|let me|i am going to|im going to) "
+    r"(?:call|name) you|your name is|your new name is|change your name to|i name you) "
+    r"(?P<name>.+)$"
+)
+_NOT_A_NAME = {
+    "a", "an", "the", "back", "later", "now", "when", "if", "please", "again", "tomorrow",
+    "soon", "later on", "on", "at", "me", "you", "it", "that", "this", "what", "nothing",
+}  # fmt: skip
+_TRAILING = re.compile(r"(?:\s+(?:please|now|from now on|thank you|thanks))+$")
+
+
+def name_change(text: str) -> tuple[str, str] | None:
+    """('client', name) for "call me Michael", ('assistant', name) for "your name is Jarvis"."""
+    words = normalise(text)
+    for who, pattern in (("client", _CALL_ME), ("assistant", _CALL_YOU)):
+        match = pattern.match(words)
+        if not match:
+            continue
+        name = _TRAILING.sub("", match.group("name")).strip()
+        parts = name.split()
+        if not 1 <= len(parts) <= 3 or parts[0] in _NOT_A_NAME or name in _NOT_A_NAME:
+            return None
+        if not re.fullmatch(r"[a-z][a-z' -]{0,31}", name):
+            return None
+        return who, " ".join(part.capitalize() for part in parts)
+    return None

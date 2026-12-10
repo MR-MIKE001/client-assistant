@@ -11,7 +11,12 @@ activation:
   # No wake model is shipped (see docs/DEPENDENCIES.md). Put a licensed model for the phrase here,
   # with melspectrogram.onnx and embedding_model.onnx in the same folder.
   wake_model: "models/wake/hey_assistant.onnx"
+  # With no wake model, listen for the assistant's own name (set in the window or by saying
+  # "your name is Jarvis"). The microphone is then open while waiting; nothing is recorded.
+  wake_by_name: true
   listening_tone: true
+  # After answering a spoken request, listen this many seconds for another. 0 turns it off.
+  follow_up_s: 8
 speech_input:
   model: "base"             # faster-whisper size: "base" for low-end machines, "small" for better accuracy
   device: "cpu"
@@ -28,7 +33,7 @@ llm:
   n_threads: 0              # 0 = one per physical core (measured best on 2-core laptops)
   max_tokens: 160
   temperature: 0.1
-  timeout_s: 8
+  timeout_s: 12             # model replies take 1.4–6 s on 2 cores; 8 s ran out under load
 confirm:
   timeout_s: 15
   require_for: ["delete_path", "move_path", "overwrite_path", "install_app", "change_setting"]

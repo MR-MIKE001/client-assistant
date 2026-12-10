@@ -12,13 +12,15 @@ FOLDER_DENIED = "That folder is not on your approved list."
 
 
 def test_open_invoices(assistant: Assistant, platform: Any, home: Path, speaker: Any) -> None:
-    assert assistant.handle("open Documents\\Invoices") == "Done. Invoices is open."
+    assert (
+        assistant.handle("open Documents\\Invoices") == "Done. I have opened the Invoices folder."
+    )
     assert platform.calls == [("open_folder", os.path.realpath(home / "Documents" / "Invoices"))]
-    assert speaker.spoken == ["Done. Invoices is open."]
+    assert speaker.spoken == ["Done. I have opened the Invoices folder."]
 
 
 def test_open_my_invoices_folder(assistant: Assistant, platform: Any) -> None:
-    assert assistant.handle("Open my Invoices folder") == "Done. Invoices is open."
+    assert assistant.handle("Open my Invoices folder") == "Done. I have opened the Invoices folder."
     assert len(platform.calls) == 1
 
 
