@@ -495,6 +495,40 @@ def sounds_like(said: str, name: str) -> bool:
     return bool(said) and _sound_key(said) == _sound_key(name)
 
 
+# D59: said while the assistant is talking, these make it stop and listen.
+_QUIET = frozenset({
+    "stop", "stop it", "stop now", "stop talking", "please stop", "stop please", "ok stop",
+    "okay stop", "be quiet", "quiet", "shut up", "enough", "that's enough", "thats enough",
+    "wait", "hold on", "cancel", "stop stop",
+})  # fmt: skip
+
+
+def interruption(text: str, assistant_name: str, speaking: str) -> bool:
+    """Whether ``text``, heard while the assistant says ``speaking``, asks it to stop.
+
+    Only a short stop phrase, with or without the name, or the name alone counts. What the
+    microphone hears of the assistant's own voice is ignored: words it is saying right now, such
+    as "say read more to go on, or stop", never stop it.
+    """
+    words = re.sub(r"[^a-z' ]", " ", text.casefold()).split()
+    if not words or len(words) > 4:
+        return False
+    said = " ".join(re.sub(r"[^a-z' ]", " ", speaking.casefold()).split())
+    name = re.sub(r"[^a-z' ]", "", assistant_name.casefold())
+    rest = [
+        w for w in words if not (name and (w == name or (len(name) <= 5 and sounds_like(w, name))))
+    ]
+    had_name = len(rest) < len(words)
+    phrase = " ".join(rest)
+    if not phrase:  # the name alone, unless it is the assistant saying its own name
+        return had_name and not re.search(rf"\b{re.escape(name)}\b", said)
+    if phrase not in _QUIET:
+        return False
+    # Echo: the same words are in what is being said ("..., or stop."). Then only "bot, stop"
+    # (with the name) counts, which the assistant never says itself.
+    return had_name or not re.search(rf"\b{re.escape(phrase)}\b", said)
+
+
 def small_talk(text: str, assistant_name: str = "") -> str | None:
     """The message key for a question about the assistant itself, or None (D44, D54).
 

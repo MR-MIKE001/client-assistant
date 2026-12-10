@@ -163,6 +163,7 @@ class Assistant:
         self._worker: threading.Thread | None = None
         self._busy = threading.Lock()
         self._speak_lock = threading.Lock()
+        self.speaking_text = ""
         self._message_listeners: list[Callable[[str, str], None]] = []
         self._announcements: list[threading.Thread] = []
         self._profile_path = profile_path  # None: name changes are not saved (tests)
@@ -198,10 +199,13 @@ class Assistant:
         self._show("assistant", text)
         speech = self.store.get().speech_output
         with self._speak_lock:
+            self.speaking_text = text  # D59: to tell the assistant's own echo from "stop"
             try:
                 self.speaker.speak(text, speech.rate, speech.volume, speech.voice)
             except Exception:
                 log.exception("speech output failed")
+            finally:
+                self.speaking_text = ""
 
     @property
     def is_idle(self) -> bool:
@@ -211,6 +215,12 @@ class Assistant:
     @property
     def is_speaking(self) -> bool:
         return self._speak_lock.locked()
+
+    def interrupt(self, source: str) -> None:
+        """D59: "stop" said while the assistant talks: be quiet now, but stay on (not the kill
+        switch). A pending question stays pending, so a yes or no can still follow."""
+        self.speaker.cancel()
+        self.audit.write(event="interrupt", state=self.state.value, source=source, result="quiet")
 
     def announce(self, text: str) -> None:
         """Speak a notice from any thread without changing state."""

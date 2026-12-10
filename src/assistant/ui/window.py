@@ -167,10 +167,16 @@ class MainWindow(wx.Frame):
 
         # The conversation, newest at the bottom.
         talk, inner = self._card(panel, main, self.msg("label_conversation"))
-        listbox = wx.ListBox(talk, size=(-1, 200), style=wx.BORDER_NONE)
-        self.conversation = listbox
-        listbox.SetName(self.msg("label_conversation"))
-        inner.Add(listbox, 0, wx.EXPAND)
+        # D59: read-only text that wraps, so long replies stay inside the window (a list box
+        # cannot wrap). Screen readers read it line by line with the arrow keys.
+        log_box = wx.TextCtrl(
+            talk,
+            size=(-1, 220),
+            style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_WORDWRAP | wx.BORDER_NONE,
+        )
+        self.conversation = log_box
+        log_box.SetName(self.msg("label_conversation"))
+        inner.Add(log_box, 1, wx.EXPAND)
 
         # Settings. Names first: they are the settings people look for.
         card, inner = self._card(panel, main, self.msg("label_settings"))
@@ -362,8 +368,10 @@ class MainWindow(wx.Frame):
     def _on_message(self, role: str, text: str) -> None:
         if not self:
             return
-        self.conversation.Append(conversation_line(self.assistant, role, text))
-        self.conversation.EnsureVisible(self.conversation.GetCount() - 1)
+        line = conversation_line(self.assistant, role, text)
+        box = self.conversation
+        box.AppendText(("\n" if box.GetLastPosition() else "") + line)
+        box.ShowPosition(box.GetLastPosition())  # newest at the bottom, in view
 
     def _on_send(self, _: Any) -> None:
         text = self.input.GetValue().strip()

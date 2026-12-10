@@ -697,3 +697,67 @@ def test_can_you_hear_me_with_a_misheard_name() -> None:
     assert small_talk("But, can you hear me?", "bot") == "hear_you_reply"
     assert small_talk("can you hear me now", "bot") == "hear_you_reply"
     assert small_talk("can you hear me open notepad", "bot") is None
+
+
+# ---- D59: "stop" while it talks --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("heard", "speaking", "stops"),
+    [("Stop.", "The weather today is sunny and warm.", True),
+     ("Jarvis, stop.", "The weather today is sunny and warm.", True),
+     ("Jarvis.", "The weather today is sunny and warm.", True),
+     ("be quiet", "Reading Letter.txt. Dear Sir,", True),
+     ("Stop talking please", "Hello there.", False),  # not a listed phrase
+     ("the weather today is sunny", "The weather today is sunny and warm.", False),
+     ("or stop.", "That was part 1 of 3. Say read more to go on, or stop.", False),
+     ("Stop.", "That was part 1 of 3. Say read more to go on, or stop.", False),  # its own echo
+     ("Jarvis stop", "That was part 1 of 3. Say read more to go on, or stop.", True),
+     ("Jarvis.", "Hello, I am Jarvis.", False),  # it said its own name
+     ("open the documents folder now please", "Hello.", False)],
+)  # fmt: skip
+def test_what_counts_as_stop(heard: str, speaking: str, stops: bool) -> None:
+    from assistant.brain.quick import interruption
+
+    assert interruption(heard, "Jarvis", speaking) is stops
+
+
+def test_stop_while_talking_then_listens(named: Assistant, platform: Any, speaker: Any) -> None:
+    """D59: said while it talks, "stop" ends the speech at once and it listens; it is not the
+    kill switch, so the request that follows is done."""
+    speaker.block_s = 20  # a long answer
+    mic, stt = Mic(), Stt("Stop.", "open Documents")
+    cues: list[bool] = []
+    loop = VoiceLoop(named, mic, stt, None, lambda: cues.append(True), name_wake=True)
+    loop.start()
+    try:
+        wait_for(lambda: mic.is_open)
+        named.announce("Here is a very long answer that goes on and on.")
+        wait_for(lambda: named.is_speaking)
+        mic.say(0.6)
+        wait_for(lambda: named.state is State.LISTENING, timeout=5)
+        assert speaker.cancelled.is_set() and cues
+        speaker.block_s = 0
+        mic.say(1.0)
+        wait_for(lambda: "Done. I have opened the Documents folder." in speaker.spoken)
+        assert any(e["event"] == "interrupt" for e in named.audit.entries())
+    finally:
+        loop.close()
+
+
+def test_other_speech_while_talking_is_ignored(named: Assistant, speaker: Any) -> None:
+    speaker.block_s = 3
+    mic, stt = Mic(), Stt("a very long answer")
+    loop = VoiceLoop(named, mic, stt, None, name_wake=True)
+    loop.start()
+    try:
+        wait_for(lambda: mic.is_open)
+        named.announce("Here is a very long answer that goes on and on.")
+        wait_for(lambda: named.is_speaking)
+        mic.say(0.6)
+        wait_for(lambda: stt.calls == 1, timeout=5)
+        time.sleep(0.2)
+        assert named.is_speaking and not speaker.cancelled.is_set()
+    finally:
+        speaker.cancel()
+        loop.close()

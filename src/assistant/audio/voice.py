@@ -15,13 +15,14 @@ import numpy.typing as npt
 
 from assistant.app import Assistant
 from assistant.audio.input import EndOfSpeech, Frame, MicrophoneError
-from assistant.brain.quick import sounds_like
+from assistant.brain.quick import interruption, sounds_like
 from assistant.state import InvalidTransition, State, Stopped
 
 log = logging.getLogger(__name__)
 START_TIMEOUT_S = 6.0  # how long to wait for speech to begin after the hotkey or wake phrase
 CUE_S = 0.3  # the tone lasts 0.12 s; the rest lets its echo die away before listening
 NAME_MAX_S = 8.0  # longest utterance checked for the assistant's name ("Jarvis, open Chrome")
+INTERRUPT_MAX_S = 3.0  # "stop" is short; longer sound while talking is its own voice
 NOISE_CAP = 500.0  # the learned room level never rises so high that a voice cannot pass it
 # Said in a follow-up to end the conversation without a reply.
 FOLLOW_UP_DONE = {
@@ -197,6 +198,13 @@ class VoiceLoop:
             self.mic.clear()
             self._listen(source)
             return
+        if (
+            assistant.is_speaking
+            and assistant.state not in (State.PAUSED, State.STOPPED)
+            and (self.wake is None or self.name_wake)
+        ):
+            self._listen_while_speaking()
+            return
         if self._follow_up and self._follow_up_due():
             self._follow_up = False
             self.mic.clear()
@@ -240,6 +248,7 @@ class VoiceLoop:
                 or self._request is not None
                 or assistant.confirmer.pending
                 or assistant.state is not State.IDLE
+                or assistant.is_speaking  # D59: then "stop" is listened for instead
             ),
         )
         self._noise = min(catcher.noise, NOISE_CAP)
@@ -259,6 +268,34 @@ class VoiceLoop:
             self._submit(rest, "wake", confidence)
             return
         assistant.speaker.cancel()
+        self._listen("wake")
+
+    def _listen_while_speaking(self) -> None:
+        """D59: "stop" (or the name) said while the assistant talks makes it stop talking at
+        once and listen for what the person wants. Its own voice from the speakers is ignored."""
+        assistant = self.assistant
+        spoken = assistant.speaking_text
+        catcher = EndOfSpeech(0.5, 1.0, INTERRUPT_MAX_S)
+        catcher.noise = self._noise
+        audio = catcher.capture(
+            lambda: self.mic.read(0.1),
+            lambda: self._closed.is_set() or self._request is not None or not assistant.is_speaking,
+        )
+        if audio is None or self._request is not None:
+            return
+        spoken = f"{spoken} {assistant.speaking_text}"
+        text, _ = self.stt.transcribe(audio)
+        if not interruption(text, assistant.profile.assistant_name, spoken):
+            return
+        log.info("stop heard while speaking")
+        assistant.interrupt("voice")
+        if assistant.confirmer.pending:
+            return  # the question was cut short; the yes/no listening follows as usual
+        self._follow_up = False
+        deadline = time.monotonic() + 1.0
+        while assistant.is_speaking and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.mic.clear()
         self._listen("wake")
 
     def _cue_and_clear(self) -> None:

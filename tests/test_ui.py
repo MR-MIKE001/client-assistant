@@ -164,14 +164,25 @@ def test_tab_reaches_every_control(window: Any) -> None:
 def test_typed_request_and_reply_are_shown(window: Any, speaker: Any) -> None:
     window.input.SetValue("open Documents")
     window._on_send(None)
-    pump(lambda: window.conversation.GetCount() == 2, timeout=3)
-    assert window.conversation.GetStrings() == [
+    pump(lambda: len(window.conversation.GetValue().splitlines()) == 2, timeout=3)
+    assert window.conversation.GetValue().splitlines() == [
         "You: open Documents",
         "Assistant: Done. I have opened the Documents folder.",
     ]
     assert speaker.spoken == [
         "Done. I have opened the Documents folder."
     ]  # the same wording is spoken
+
+
+def test_long_replies_wrap_inside_the_window(window: Any) -> None:
+    """D59: a long reply wraps onto more lines instead of running past the window's edge."""
+    long_reply = "I can open your folders, websites, apps, documents, songs and pictures. " * 4
+    window._on_message("assistant", long_reply.strip())
+    pump()
+    box = window.conversation
+    assert box.GetValue().count("\n") == 0  # one message is one line of text...
+    assert box.GetNumberOfLines() > 1  # ...shown on several lines
+    assert box.GetBestSize().width <= window.GetClientSize().width
 
 
 def test_status_line_follows_the_state(window: Any, assistant: Assistant) -> None:
