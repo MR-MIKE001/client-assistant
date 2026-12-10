@@ -166,6 +166,10 @@ stopped: "Stopped. I am not listening. Press {hotkey} to start again."
 started: "I have started again."
 still_stopped: "I am stopped. Press {hotkey} or choose Start."
 still_paused: "I am paused. Press {hotkey} or choose Resume."
+stopped_by_voice: "Stopped. Say {assistant_name} when you want me again, or press {hotkey}."
+paused_by_voice: "Paused. Say {assistant_name} when you want me again, or press {hotkey}."
+still_stopped_by_voice: "I am stopped. Say {assistant_name} to start me again, or press {hotkey}."
+still_paused_by_voice: "I am paused. Say {assistant_name} to start me again, or press {hotkey}."
 
 # Start-up problems
 model_missing: "My language model is missing, so I can only understand simple commands."

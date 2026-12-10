@@ -75,6 +75,8 @@ _OPEN_ACTIONS = frozenset(
 _WRITE_MAX = 2000  # D61: characters of written text typed at most
 # Below this transcription confidence, an action is read back before it runs.
 LOW_CONFIDENCE = 0.6
+# Requests heard through the microphone (D69).
+VOICE_SOURCES = frozenset({"wake", "follow_up", "voice", "interrupt"})
 LATE_ANSWER_S = 30.0  # D60: "yes" this soon after a question timed out asks it again
 # "[insert current date]", "{name}" and the like: template text a model filled in literally.
 _PLACEHOLDER = re.compile(r"\[[^\]]*\]|\{[^}]*\}|<[^>]*>")
@@ -174,6 +176,7 @@ class Assistant:
         self.speaker: Speaker = speaker or SilentSpeaker()
         self.registry = registry or build_registry()
         self.machine = StateMachine()
+        self.name_wakes = False  # D69: the name brings it back after a spoken stop or pause
         self.confirmer = Confirmer(store.get().confirm.timeout_s, self.machine.stop_event)
         self._now = now
         self._last_reply = ""
@@ -281,13 +284,16 @@ class Assistant:
         """The kill switch. Safe to call from any thread, in any state."""
         was = self.state
         fresh = self.machine.stop()
+        # D69: stopped by voice, the name still brings it back; the hotkey, tray and window
+        # stop listening altogether (the kill switch).
+        self.name_wakes = source in VOICE_SOURCES
         self.confirmer.answer(False)
         self.speaker.cancel()
         self.intents.cancel()
         self._drain()
         if fresh:
             self.audit.write(event="stop", state=was.value, source=source, result="stopped")
-            self._say_async(self.messages.get("stopped", hotkey=self._hotkey_label()))
+            self._say_async(self._off_message("stopped"))
 
     def _drain(self) -> None:
         try:
@@ -306,8 +312,19 @@ class Assistant:
         self.speaker.cancel()
         self.confirmer.answer(False)
         self.machine.force_pause()
+        self.name_wakes = source in VOICE_SOURCES  # D69
         self.audit.write(event="pause", state=State.PAUSED.value, source=source, result="paused")
-        self._say_async(self.messages.get("paused", hotkey=self._hotkey_label()))
+        self._say_async(self._off_message("paused"))
+
+    def _off_message(self, key: str) -> str:
+        """ "Stopped. Say bot when you want me again." when the name still wakes it (D69)."""
+        if self.name_wakes:
+            return self.messages.get(
+                f"{key}_by_voice",
+                hotkey=self._hotkey_label(),
+                assistant_name=self.profile.assistant_name,
+            )
+        return self.messages.get(key, hotkey=self._hotkey_label())
 
     def resume(self, source: str) -> None:
         """Leave PAUSED or STOPPED."""
@@ -320,6 +337,7 @@ class Assistant:
             key = "resumed"
         else:
             return
+        self.name_wakes = False
         self.audit.write(event="resume", state=was.value, source=source, result=key)
         self._say_async(self.messages.get(key))
 
@@ -368,7 +386,7 @@ class Assistant:
                 self.resume(source)
             else:
                 key = "still_paused" if self.state is State.PAUSED else "still_stopped"
-                self._say_async(self.messages.get(key, hotkey=self._hotkey_label()))
+                self._say_async(self._off_message(key))
             return True
         return False
 
@@ -504,10 +522,10 @@ class Assistant:
 
         if isinstance(intent, Simple) and intent.action == "stop":
             self.stop(source)
-            return self.messages.get("stopped", hotkey=self._hotkey_label())
+            return self._off_message("stopped")
         if isinstance(intent, Simple) and intent.action == "pause":
             self.pause(source)
-            return self.messages.get("paused", hotkey=self._hotkey_label())
+            return self._off_message("paused")
 
         # D36/D43: an open action must name its target. A near miss ("calculater") is asked about;
         # a target nobody mentioned is dropped.

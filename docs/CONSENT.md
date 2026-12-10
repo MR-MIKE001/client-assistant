@@ -54,8 +54,9 @@ YOUR PRIVACY
   you. Your caregiver can turn this off.
 - The assistant does not keep recordings of your voice.
 - While it waits for its name, the microphone is on. Each thing you say is turned into text on this
-  computer, checked for the name, and then thrown away. Turn "Listen for my name" off in Settings,
-  or say "pause", to close the microphone.
+  computer, checked for the name, and then thrown away. After you say "stop" or "pause", it still
+  listens for its name, so that saying the name starts it again. To close the microphone, press
+  Ctrl+Alt+S or choose Stop in the window or tray, or turn "Listen for my name" off in Settings.
 - It keeps an activity log on this computer for 90 days. The log holds the time, the request
   (shortened to 200 characters), what the assistant decided and what happened. You can open the log
   from the tray menu. It stays on this computer.

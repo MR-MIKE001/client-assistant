@@ -12,6 +12,7 @@
 | 2026-11-28 | openWakeWord pretrained models are non-commercial | Build and test wake support with "hey jarvis" on the development PC only. Ship nothing non-commercial; wake stays off until a licensed model is supplied. |
 | 2026-11-28 | Q3 languages | English only (with Nigerian English phrasings). |
 | 2026-11-28 | Q4 hardware | Like the development PC or weaker (2 cores, 8 GB). |
+| 2026-12-10 | O1: should the assistant still listen while stopped or paused by voice? | Yes. "After telling it to stop it doesn't come back on even if you call its name; I need it to come back on." Saying the name starts it again (D69). |
 
 ## Made without asking, for the owner to review
 
@@ -85,12 +86,12 @@
 | D66 | 7 | "it", "this" and "that" are never a file name: "read it" reads the page or document opened last, with any number of endings ("out loud for me"). A misheard document name with most of its words nearly right ("Zara AI Internet" for "Interview", at least two words) is offered as "did you mean", and opened only on yes | "Read it out loud for me" was taken as a file called "it" and found IT_Agencies_Staffing_Firms.xlsx. The open browser was not the cause: the assistant reads the file from disk. |
 | D67 | 7 | A site named in the last sentence is understood without the model: a plain address ("Mail.com", "go to punchng.com") opens as said, and the ways speech recognition writes Gmail ("google mail.com", "gogo.mail.com", "gmail") open mail.google.com. File names ("report.pdf") are never taken as sites; other bare names ("youtube") are still asked about (D47). "Read out what is on the page", "read me everything on this site" and similar read the page. A page that leads to a sign-in (an accounts/login address, or a password box on a short page) is said to need a sign-in: pages are read without the person's sign-in, so their emails cannot be read this way | "Open google mail.com" opened mail.com, a different email site; "Mail.com" alone timed out the model; "Read out what is on the page" was searched as a document. |
 | D68 | 7 | "PDF" as speech recognition writes it ("bitf", "BDF", "P.D.F.") is never part of a document's name. "Read the PDF" or "read the bitf" reads the document opened last. "Read the PDF, Zara AI Interview Playbook" drops the kind before the comma and reads the named document | "Read the bitf for me" was searched as a document called bitf; "read the PDF, ZARA AI Interview Playbook" looked for a file called "PDF" and was refused. |
+| D69 | 7 | Stopped or paused by voice, the assistant keeps listening for its name only. The name alone starts it again and it listens; the name with a request ("bot, read the playbook") starts it and does the request. Anything else heard is ignored and thrown away, and its own "say bot" reply is never taken as the name. Stop from the hotkey, tray or window still closes the microphone (the kill switch). The spoken reply says "Say bot when you want me again" | Answer to O1. After "stop" during a reading, calling the name did nothing; only the hotkey could start it again, which a blind person may not find. |
 
 ## Open questions
 
 | # | Question |
 |---|---|
-| O1 | A person who cannot use their hands cannot resume after "pause" or "stop" by voice (D10). Should the wake phrase stay active while paused, accepting only "resume"? That means the microphone stays open while paused. |
 | O2 | The example greeting said "Good morning" at any hour; it now says "Hello". Should it follow the time of day (see IDEAS.md)? |
 | O3 | Memory is about 2.1 GB in total (target under 1 GB). Accept, or trade accuracy for a smaller model? |
 | O4 | Stop by voice takes about 3.6 s on this laptop (target 1 s), because the word must be transcribed first. Hotkey and tray meet the target. Accept, or add a dedicated "stop" keyword model (needs a licensed model, like the wake phrase)? |

@@ -15,7 +15,8 @@ import numpy.typing as npt
 
 from assistant.app import Assistant
 from assistant.audio.input import EndOfSpeech, Frame, MicrophoneError
-from assistant.brain.quick import interruption, sounds_like
+from assistant.brain.quick import RESUME, interruption, sounds_like
+from assistant.safety.confirm import normalise
 from assistant.state import InvalidTransition, State, Stopped
 
 log = logging.getLogger(__name__)
@@ -112,6 +113,7 @@ class VoiceLoop:
         # D45: with no wake model, listen for the assistant's name with the speech recogniser.
         self.name_wake = name_wake and wake is None
         self._follow_up = False  # D46: listen once more after a spoken request is answered
+        self._heard_self = False  # D69: it spoke while stopped; its own words are dropped
         self._noise = 120.0  # D57: background level of the room, kept between captures
         self._cue = cue or (lambda: None)
         self._request: str | None = None
@@ -152,7 +154,9 @@ class VoiceLoop:
 
     def _sync_microphone(self) -> bool:
         """Open the microphone only while listening is allowed. True when it is open."""
-        allowed = self.assistant.state not in (State.PAUSED, State.STOPPED) and (
+        allowed = (
+            self.assistant.state not in (State.PAUSED, State.STOPPED) or self._wakes_off()
+        ) and (
             self._wake_enabled()
             or self._request is not None
             or self._follow_up
@@ -172,6 +176,15 @@ class VoiceLoop:
             self.mic.close()
         return self.mic.is_open
 
+    def _wakes_off(self) -> bool:
+        """D69: stopped or paused by voice; only the name is listened for."""
+        assistant = self.assistant
+        return (
+            assistant.state in (State.PAUSED, State.STOPPED)
+            and assistant.name_wakes
+            and self._wake_enabled()
+        )
+
     def _run(self) -> None:
         while not self._closed.is_set():
             try:
@@ -185,6 +198,10 @@ class VoiceLoop:
             time.sleep(0.1)
             return
         assistant = self.assistant
+        if assistant.state in (State.PAUSED, State.STOPPED):
+            self._follow_up = False
+            self._listen_while_off()
+            return
         if (
             assistant.confirmer.pending
             and assistant.state is State.CONFIRMING
@@ -269,6 +286,59 @@ class VoiceLoop:
             return
         assistant.speaker.cancel()
         self._listen("wake")
+
+    def _listen_while_off(self) -> None:
+        """D69: after a spoken "stop" or "pause", the name (alone or with a request) starts the
+        assistant again. Nothing else is acted on, and nothing heard is kept."""
+        assistant = self.assistant
+        if self.wake is not None and not self.name_wake:
+            frame = self.mic.read(0.1)
+            if frame is not None and self._wakes_off() and self.wake.heard(frame):
+                assistant.resume("wake")
+                self._follow_up = True
+            return
+        if assistant.is_speaking:  # "Stopped. Say bot..." must not wake it
+            self.mic.read(0.1)
+            self._heard_self = True
+            return
+        if self._heard_self:
+            self._heard_self = False
+            self.mic.clear()
+        speech = assistant.store.get().speech_input
+        catcher = EndOfSpeech(min(speech.silence_timeout_s, 0.8), 1.0, INTERRUPT_MAX_S)
+        catcher.noise = self._noise
+        audio = catcher.capture(
+            lambda: self.mic.read(0.1),
+            lambda: (
+                self._closed.is_set()
+                or self._request is not None
+                or not self._wakes_off()
+                or assistant.is_speaking
+            ),
+        )
+        self._noise = min(catcher.noise, NOISE_CAP)
+        if (
+            audio is None
+            or self._request is not None
+            or not self._wakes_off()
+            or assistant.is_speaking
+        ):
+            return
+        text, confidence = self.stt.transcribe(audio)
+        heard, rest = name_heard(text, assistant.profile.assistant_name)
+        if not heard or not self._wakes_off() or assistant.is_speaking:
+            return
+        log.info("name heard while stopped")
+        assistant.resume("wake")
+        rest = rest.strip(" .,!?")
+        if len(rest.split()) >= 2 and normalise(rest) not in RESUME:
+            # "Bot, read the playbook": back on, and the request is done
+            deadline = time.monotonic() + 5.0
+            while assistant.is_speaking and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self._submit(rest, "wake", confidence)
+            return
+        self._follow_up = True  # "Bot" alone: back on, then listen for what is wanted
 
     def _listen_while_speaking(self) -> None:
         """D59: "stop" (or the name) said while the assistant talks makes it stop talking at

@@ -800,3 +800,81 @@ def test_other_speech_while_talking_is_ignored(named: Assistant, speaker: Any) -
     finally:
         speaker.cancel()
         loop.close()
+
+
+# ---- D69: after a spoken "stop", the name brings it back ---------------------------------------
+
+
+def test_spoken_stop_says_the_name_brings_it_back(named: Assistant) -> None:
+    reply = named.handle("stop", source="follow_up")
+    assert named.state is State.STOPPED and named.name_wakes
+    assert "Say Jarvis" in reply
+
+
+def test_hotkey_stop_turns_listening_off(named: Assistant) -> None:
+    named.stop("hotkey")
+    assert named.state is State.STOPPED and not named.name_wakes
+
+
+def test_name_after_spoken_stop_starts_again(named: Assistant, speaker: Any) -> None:
+    mic, stt = Mic(), Stt("Jarvis.", "open Documents")
+    loop = VoiceLoop(named, mic, stt, None, name_wake=True)
+    named.submit("Stop.", "follow_up")
+    wait_for(lambda: named.state is State.STOPPED)
+    loop.start()
+    try:
+        wait_for(lambda: mic.is_open)  # still listening, for the name only
+        wait_for(lambda: not named.is_speaking)
+        mic.say(0.6)
+        wait_for(lambda: named.state is not State.STOPPED, timeout=5)
+        assert not named.name_wakes
+        wait_for(lambda: not named.is_speaking and named.state is State.IDLE)
+        mic.say(1.0)
+        wait_for(lambda: "Done. I have opened the Documents folder." in speaker.spoken)
+    finally:
+        loop.close()
+
+
+def test_name_and_request_after_spoken_stop(named: Assistant, speaker: Any) -> None:
+    mic, stt = Mic(), Stt("Jarvis, open Documents")
+    loop = VoiceLoop(named, mic, stt, None, name_wake=True)
+    named.submit("Stop.", "follow_up")
+    wait_for(lambda: named.state is State.STOPPED)
+    loop.start()
+    try:
+        wait_for(lambda: mic.is_open)
+        wait_for(lambda: not named.is_speaking)
+        mic.say(1.0)
+        wait_for(lambda: "Done. I have opened the Documents folder." in speaker.spoken)
+    finally:
+        loop.close()
+
+
+def test_other_speech_while_stopped_is_ignored(named: Assistant, speaker: Any) -> None:
+    mic, stt = Mic(), Stt("open Documents")
+    loop = VoiceLoop(named, mic, stt, None, name_wake=True)
+    named.submit("Stop.", "follow_up")
+    wait_for(lambda: named.state is State.STOPPED)
+    loop.start()
+    try:
+        wait_for(lambda: mic.is_open)
+        wait_for(lambda: not named.is_speaking)
+        mic.say(1.0)
+        wait_for(lambda: stt.calls == 1, timeout=5)
+        time.sleep(0.3)
+        assert named.state is State.STOPPED
+        assert "Done. I have opened the Documents folder." not in speaker.spoken
+    finally:
+        loop.close()
+
+
+def test_hotkey_stop_closes_the_microphone(named: Assistant) -> None:
+    mic = Mic()
+    loop = VoiceLoop(named, mic, Stt(), None, name_wake=True)
+    loop.start()
+    try:
+        wait_for(lambda: mic.is_open)
+        named.stop("hotkey")
+        wait_for(lambda: not mic.is_open)
+    finally:
+        loop.close()
