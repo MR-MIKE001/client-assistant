@@ -13,6 +13,7 @@ from assistant.profile import Profile
 from assistant.safety.policy import Decision, Outcome
 
 if TYPE_CHECKING:
+    from assistant.actions.reading import Reader
     from assistant.app_catalog import AppCatalog
 
 
@@ -28,6 +29,7 @@ class ActionContext:
     last_reply: Callable[[], str]
     adjust_speech: Callable[[str], str]
     catalog: AppCatalog | None = None
+    reader: Reader | None = None  # D56: the document being read aloud
 
 
 Handler = Callable[[Decision, ActionContext], str]
@@ -74,6 +76,8 @@ def build_registry(**overrides: Any) -> Registry:
         "create_folder": files.create_folder,
         "create_file": files.create_file,
         "add_text": files.add_text,
+        "read_file": files.read_file,
+        "read_more": system.read_more,
         "status": system.status,
         "repeat_last": system.repeat_last,
         "answer": system.answer,

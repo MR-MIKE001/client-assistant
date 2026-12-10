@@ -38,6 +38,7 @@ def status(decision: Decision, context: ActionContext) -> str:
             sites=", ".join(_site_label(site, context) for site in sites) or none,
         ),
         files=(context.messages.get("status_files") if allow.files.enabled else "")
+        + (context.messages.get("status_reading") if allow.files.enabled else "")
         + (
             context.messages.get("status_writing")
             if allow.files.create or allow.files.add_text
@@ -61,6 +62,13 @@ _WELL_KNOWN = (
     "Photos",
     "Media Player",
 )
+
+
+def read_more(decision: Decision, context: ActionContext) -> str:
+    """D56: "read more" continues the document being read aloud."""
+    from assistant.actions.files import next_part
+
+    return next_part(context)
 
 
 def repeat_last(decision: Decision, context: ActionContext) -> str:

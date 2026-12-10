@@ -5,7 +5,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from assistant.actions.reading import Unreadable, extract_text
 from assistant.actions.registry import ActionContext
+from assistant.config import IMAGE_TYPES, MEDIA_TYPES, READABLE_TYPES
 from assistant.safety.policy import Decision, is_inside
 
 
@@ -40,7 +42,55 @@ def open_file(decision: Decision, context: ActionContext) -> str:
     ):
         return context.messages.get("deny_file")
     context.platform.open_document(Path(real))
-    return context.messages.get("file_opened", name=decision.display_name)
+    suffix = Path(real).suffix.lower()
+    key = (
+        "picture_opened"
+        if suffix in IMAGE_TYPES
+        else "media_playing"
+        if suffix in MEDIA_TYPES
+        else "file_opened"
+    )
+    return context.messages.get(key, name=decision.display_name)
+
+
+def read_file(decision: Decision, context: ActionContext) -> str:
+    """D56: read a document aloud, a part at a time. The file is only read."""
+    target = decision.target
+    if not isinstance(target, Path) or context.reader is None:
+        return context.messages.get("deny_file")
+    real = os.path.realpath(target)
+    if (
+        not context.allowlist.files.enabled
+        or not os.path.isfile(real)
+        or Path(real).suffix.lower() not in READABLE_TYPES
+        or not _inside_roots(real, context)
+    ):
+        return context.messages.get("deny_read", name=decision.display_name)
+    try:
+        text = extract_text(Path(real))
+    except Unreadable:
+        return context.messages.get("read_failed", name=decision.display_name)
+    if not text:
+        return context.messages.get("read_empty", name=decision.display_name)
+    context.reader.start(decision.display_name, text)
+    return next_part(context, first=True)
+
+
+def next_part(context: ActionContext, first: bool = False) -> str:
+    """The next part of the document being read, with what to say to hear more."""
+    reader = context.reader
+    taken = reader.take() if reader is not None else None
+    if reader is None or taken is None:
+        if reader is not None and reader.parts:
+            return context.messages.get("read_end", name=reader.name)
+        return context.messages.get("nothing_to_read")
+    part, number, total = taken
+    lead = context.messages.get("read_start", name=reader.name, parts=total) if first else ""
+    if number < total:
+        tail = context.messages.get("read_more_tail", number=number, parts=total)
+    else:
+        tail = context.messages.get("read_end", name=reader.name)
+    return " ".join(piece for piece in (lead, part, tail) if piece)
 
 
 def _inside_roots(path: str, context: ActionContext) -> bool:

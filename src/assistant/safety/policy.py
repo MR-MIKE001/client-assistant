@@ -32,15 +32,25 @@ from assistant.brain.schemas import (
     OpenFile,
     OpenFolder,
     OpenUrl,
+    ReadFile,
 )
-from assistant.config import WRITABLE_TYPES, Allowlist
+from assistant.config import READABLE_TYPES, WRITABLE_TYPES, Allowlist
 
 RATE_LIMIT = 10
 RATE_WINDOW_S = 60.0
 # Only actions that change something on the computer are rate limited. Stop, repeat and the
 # other speech-only intents must always work.
 RATE_LIMITED = frozenset(
-    {"open_folder", "open_url", "open_app", "open_file", "create_folder", "create_file", "add_text"}
+    {
+        "open_folder",
+        "open_url",
+        "open_app",
+        "open_file",
+        "create_folder",
+        "create_file",
+        "add_text",
+        "read_file",
+    }
 )
 # D52: actions that write. They are always read back and need a yes; fixed in code, so no
 # configuration can turn the question off.
@@ -232,6 +242,8 @@ class Policy:
             return self._step_new_file(intent)
         if isinstance(intent, AddText):
             return self._step_add_text(intent)
+        if isinstance(intent, ReadFile):
+            return self._step_read(intent)
         return None, ""
 
     def _step3_folder(self, intent: OpenFolder) -> tuple[Path, str]:
@@ -291,6 +303,12 @@ class Policy:
             if found:
                 newest = max(found, key=_modified)  # "my letter": the one worked on last
                 return newest, newest.name
+        title, by, _singer = name.rpartition(" by ")
+        if by and title.strip():  # "calm down by rema" for "Calm Down.mp3"
+            try:
+                return self._find_document(title, documents)
+            except _Deny:
+                pass
         raise _Deny(3, "file_missing", name=name.strip())
 
     # ---- D52: creating and adding text -------------------------------------------------------
@@ -359,6 +377,15 @@ class Policy:
         ]
         return self._find_document(intent.name, documents)
 
+    def _step_read(self, intent: ReadFile) -> tuple[Path, str]:
+        """D56: a document to read aloud. Found like open_file; only readable kinds pass."""
+        if not self._allowlist.files.enabled:
+            raise _Deny(3, "deny_file")
+        found, name = self._find_document(intent.name, self._documents())
+        if found.suffix.lower() not in READABLE_TYPES:
+            raise _Deny(3, "deny_read", name=name)
+        return found, name
+
     def _documents(self) -> list[Path]:
         types = set(self._allowlist.files.types)
         found: list[Path] = []
@@ -389,6 +416,13 @@ class Policy:
                 return self._suggest_file(intent)
             if isinstance(intent, AddText):
                 return self._suggest_add_text(intent)
+            if isinstance(intent, ReadFile):
+                close = self._suggest_file(OpenFile(action="open_file", name=intent.name))
+                return (
+                    ReadFile(action="read_file", name=close.name)
+                    if isinstance(close, OpenFile)
+                    else None
+                )
         except (OSError, ValueError):
             return None
         return None
@@ -520,6 +554,7 @@ _FILLER = frozenset({"the", "a", "an", "of", "for", "to", "and", "in", "on", "wi
 _KINDS = frozenset({
     "spreadsheet", "sheet", "document", "doc", "file", "presentation", "slides", "slideshow",
     "pdf", "text", "word", "excel", "powerpoint", "note", "notes",
+    "picture", "photo", "image", "pic", "song", "music", "video", "track", "audio", "movie", "clip",
 })  # fmt: skip
 
 

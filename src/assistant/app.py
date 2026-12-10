@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
+from assistant.actions.reading import Reader
 from assistant.actions.registry import ActionContext, Registry, build_registry
 from assistant.brain import quick
 from assistant.brain.quick import IntentSource
@@ -44,7 +45,16 @@ log = logging.getLogger(__name__)
 
 # Actions whose target must have been said in the request (D36); D52 adds the ones that write.
 _OPEN_ACTIONS = frozenset(
-    {"open_folder", "open_url", "open_app", "open_file", "create_folder", "create_file", "add_text"}
+    {
+        "open_folder",
+        "open_url",
+        "open_app",
+        "open_file",
+        "create_folder",
+        "create_file",
+        "add_text",
+        "read_file",
+    }
 )
 # Below this transcription confidence, an action is read back before it runs.
 LOW_CONFIDENCE = 0.6
@@ -157,6 +167,7 @@ class Assistant:
         self._announcements: list[threading.Thread] = []
         self._profile_path = profile_path  # None: name changes are not saved (tests)
         self._profile_listeners: list[Callable[[Profile], None]] = []
+        self.reader = Reader()  # D56: which part of a document comes next on "read more"
 
     # ---- observers -------------------------------------------------------------------------
 
@@ -602,6 +613,7 @@ class Assistant:
             last_reply=lambda: self._last_reply,
             adjust_speech=self.adjust_speech,
             catalog=self.policy.catalog,
+            reader=self.reader,
         )
 
     # ---- confirmation ------------------------------------------------------------------------

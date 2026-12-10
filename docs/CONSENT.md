@@ -10,7 +10,11 @@ WHAT THE ASSISTANT CAN DO
 - Listen when you press Control, Alt and Space, or when you say its name (you choose the name).
 - After it answers a spoken request, listen for about 8 seconds more, in case you want something
   else. A tone tells you it is listening.
-- Open folders inside your approved folders: Documents, Downloads and Desktop.
+- Open folders inside your approved folders: Documents, Downloads, Desktop, Pictures, Music
+  and Videos.
+- Read a document aloud (text, Word, OpenDocument or RTF), a part at a time; say "read more"
+  to go on. It only reads; it changes nothing. PDF files can be opened but not read aloud.
+- Play a song or a video in your media player, and open a picture in your picture viewer.
 - Open a document from those folders (for example a letter or a shopping list) in its usual
   program, such as Word or Notepad, so you can read or edit it yourself.
 - Create a new folder or a new text file in those folders, and add a line of your words to the

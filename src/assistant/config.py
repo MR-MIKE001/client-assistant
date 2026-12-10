@@ -221,9 +221,17 @@ class InstalledApps(_Frozen):
     blocked: tuple[str, ...] = ()
 
 
+# D56: pictures open in the photo viewer; songs and videos play in the usual player.
+IMAGE_TYPES = (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".heic", ".tif", ".tiff")
+MEDIA_TYPES = (
+    ".mp3", ".wav", ".m4a", ".wma", ".aac", ".flac", ".ogg", ".opus",
+    ".mp4", ".m4v", ".avi", ".mkv", ".mov", ".wmv", ".webm", ".3gp",
+)  # fmt: skip
+# D56: documents whose words the assistant can read aloud itself.
+READABLE_TYPES = (".txt", ".md", ".csv", ".docx", ".odt", ".rtf")
 _DOCUMENT_TYPES = (
     ".txt", ".rtf", ".doc", ".docx", ".odt", ".xls", ".xlsx", ".ods", ".csv",
-    ".ppt", ".pptx", ".odp", ".pdf", ".md",
+    ".ppt", ".pptx", ".odp", ".pdf", ".md", *IMAGE_TYPES, *MEDIA_TYPES,
 )  # fmt: skip
 # Files that run code when opened. They can never be opened as documents, whatever the config.
 NEVER_OPEN = frozenset({

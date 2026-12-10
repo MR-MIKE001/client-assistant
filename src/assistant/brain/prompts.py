@@ -59,6 +59,17 @@ def build_system_prompt(allowlist: Allowlist) -> str:
         _example("how many days are in a week", action="answer", text="There are seven days in a week."),
         _example("hmm the thing for there", action="unknown"),
     ]  # fmt: skip
+    if allowlist.files.enabled:
+        files += (
+            "To read a document aloud, use read_file. To play a song or video, or show a "
+            "picture, use open_file with its name.\n"
+        )
+        examples += [
+            _example("can you read my shopping list to me", action="read_file",
+                     name="shopping list"),
+            _example("play the song calm down", action="open_file", name="calm down"),
+            _example("show me the picture of the beach", action="open_file", name="beach"),
+        ]  # fmt: skip
     if allowlist.files.create:
         files += (
             "To make a new folder use create_folder (the new folder name goes last in subpath); "

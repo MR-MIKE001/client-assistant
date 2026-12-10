@@ -198,7 +198,7 @@ def test_misheard_document_is_asked_about(
             and "yes" in speaker.spoken[-1]
         )
     )
-    assert "did you mean: open the document Shopping List.txt?" in speaker.spoken[-1]
+    assert "did you mean: open Shopping List.txt?" in speaker.spoken[-1]
     files_assistant.submit("yes", "typed")
     files_assistant.wait_idle()
     assert platform.calls == [("open_document", str(documents / "Shopping List.txt"))]

@@ -7,6 +7,12 @@ folder_roots:
     path: "%USERPROFILE%/Downloads"
   - name: Desktop
     path: "%USERPROFILE%/Desktop"
+  - name: Pictures
+    path: "%USERPROFILE%/Pictures"
+  - name: Music
+    path: "%USERPROFILE%/Music"
+  - name: Videos
+    path: "%USERPROFILE%/Videos"
 websites:
   enabled: true              # false means no website can be opened at all
   allowed_schemes: [https]
@@ -34,7 +40,12 @@ files:
   # renames anything. Set to false to turn either off.
   create: true
   add_text: true
-  types: [.txt, .rtf, .doc, .docx, .odt, .xls, .xlsx, .ods, .csv, .ppt, .pptx, .odp, .pdf, .md]
+  # Documents (opened, and read aloud when they are .txt, .md, .csv, .docx, .odt or .rtf),
+  # pictures (opened in the photo viewer) and songs and videos (played in the media player).
+  types: [.txt, .rtf, .doc, .docx, .odt, .xls, .xlsx, .ods, .csv, .ppt, .pptx, .odp, .pdf, .md,
+          .jpg, .jpeg, .png, .gif, .bmp, .webp, .heic, .tif, .tiff,
+          .mp3, .wav, .m4a, .wma, .aac, .flac, .ogg, .opus,
+          .mp4, .m4v, .avi, .mkv, .mov, .wmv, .webm, .3gp]
 apps:
   # Executable paths must be absolute, so that nothing else on PATH can take their place.
   - name: notepad

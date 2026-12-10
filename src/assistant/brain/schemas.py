@@ -70,8 +70,15 @@ class AddText(_Intent):
     text: str = Field(max_length=1000)
 
 
+class ReadFile(_Intent):
+    """D56: read a text or Word document aloud, a part at a time. Nothing is changed."""
+
+    action: Literal["read_file"]
+    name: str = Field(max_length=128)
+
+
 class Simple(_Intent):
-    action: Literal["status", "repeat_last", "stop", "pause", "unknown"]
+    action: Literal["status", "repeat_last", "stop", "pause", "read_more", "unknown"]
 
 
 class AdjustSpeech(_Intent):
@@ -100,6 +107,7 @@ Intent = (
     | CreateFolder
     | CreateFile
     | AddText
+    | ReadFile
     | Simple
     | AdjustSpeech
     | Answer

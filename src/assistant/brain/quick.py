@@ -23,6 +23,7 @@ from assistant.brain.schemas import (
     OpenFile,
     OpenFolder,
     OpenUrl,
+    ReadFile,
     Reserved,
     Simple,
 )
@@ -42,6 +43,11 @@ _STOP = {"stop", "stop now", "stop listening", "please stop", "stop please", "as
 _PAUSE = {"pause", "pause listening", "please pause"}
 _REPEAT = {"repeat", "repeat that", "say that again", "say it again", "come again", "pardon"}
 _STATUS = {"status", "help", "what can you do"}
+# D56: carry on reading the document being read aloud
+_READ_MORE = {
+    "read more", "more", "continue", "continue reading", "carry on", "carry on reading",
+    "keep reading", "keep going", "next part", "read the next part", "go on", "read on",
+}  # fmt: skip
 _SPEECH: dict[str, set[str]] = {
     "slower": {"speak slower", "slower", "slow down", "talk slower", "speak more slowly"},
     "faster": {"speak faster", "faster", "speed up", "talk faster", "speak more quickly"},
@@ -145,7 +151,7 @@ def grounded(intent: Intent, text: str) -> bool:
             if name and (name in said or (len(name) > 3 and name.rstrip("s") in said)):
                 return True
         return False
-    if isinstance(intent, OpenFile):
+    if isinstance(intent, OpenFile | ReadFile):
         return _said_any(intent.name, said)
     # D52: what is written must have been said: the new name, and every word of added text.
     if isinstance(intent, CreateFolder):
@@ -203,6 +209,8 @@ def control_intent(text: str) -> Intent | None:
         return Simple(action="pause")
     if words in _REPEAT:
         return Simple(action="repeat_last")
+    if words in _READ_MORE:
+        return Simple(action="read_more")
     if words in _STATUS:
         return Simple(action="status")
     for change, phrases in _SPEECH.items():
@@ -222,8 +230,27 @@ _RESERVED_WORDS: tuple[tuple[str, str], ...] = (
 
 # D48: "edit my shopping list", "open the budget document"
 _EDIT = re.compile(r"^(?:please )?(?:edit|write in|type in|work on) (?:the |my )?(.+?)$", re.I)
+_KIND_WORDS = r"(?:file|document|doc|picture|photo|image|pic|song|music|video|track|movie)"
 _DOCUMENT = re.compile(
-    r"^(?:please )?(?:open|show|read)(?: up)? (?:the |my )?(.+?) (?:file|document|doc)$", re.I
+    rf"^(?:please )?(?:open|show)(?: up)?(?: me)? (?:the |my )?(.+?) {_KIND_WORDS}$", re.I
+)
+# D56: "open the picture of the beach", "show me the photo called Mum"
+_KIND_FIRST = re.compile(
+    rf"^(?:please )?(?:open|show)(?: up)?(?: me)? (?:the |my |a )?{_KIND_WORDS}"
+    r"(?: of| called| named)? (.+)$",
+    re.I,
+)
+# D56: "play my song Calm Down", "play the video of the wedding"
+_PLAY = re.compile(
+    rf"^(?:please )?(?:can you )?play(?: me)? (?:the |my |a )?(?:{_KIND_WORDS} )?"
+    r"(?:of |called |named )?(.+?)(?: for me)?$",
+    re.I,
+)
+# D56: "read my shopping list", "read the letter to the bank to me"
+_READ = re.compile(
+    r"^(?:please )?(?:can you )?read(?: out| me| to me)? (?:the |my )?(.+?)"
+    r"(?: (?:file|document|doc))?(?: to me| for me| out loud| aloud| out)?$",
+    re.I,
 )
 
 
@@ -287,7 +314,7 @@ class RuleIntentSource:
                 r"^(?:please )?open (?:my |the )?(\w+)(?: folder)?$", text.strip(" .!?"), re.I
             )
             return intent if plain and plain.group(1).casefold() in roots else None
-        if isinstance(intent, OpenFile | CreateFolder | CreateFile | AddText):
+        if isinstance(intent, OpenFile | CreateFolder | CreateFile | AddText | ReadFile):
             return intent  # the policy checks the place and the name; writing asks first
         if isinstance(intent, Reserved | OpenUrl):
             return None
@@ -333,7 +360,15 @@ class RuleIntentSource:
             return AddText(
                 action="add_text", name=added.group(2).strip(), text=added.group(1).strip()
             )
-        document = _EDIT.match(text) or _DOCUMENT.match(text)
+        reading = _READ.match(text)
+        if reading and files.enabled and normalise(text) not in _READ_MORE:
+            return ReadFile(action="read_file", name=reading.group(1).strip())
+        document = (
+            _EDIT.match(text)
+            or _DOCUMENT.match(text)
+            or _KIND_FIRST.match(text)
+            or _PLAY.match(text)
+        )
         if document and self._allow.files.enabled:
             return OpenFile(action="open_file", name=document.group(1).strip())
         match = re.match(
@@ -371,7 +406,7 @@ def resembles(intent: Intent, text: str) -> bool:
         host = re.sub(r"^[a-z][a-z0-9+.\-]*://", "", intent.url.casefold())
         host = re.split(r"[/:?#]", host, maxsplit=1)[0].removeprefix("www.")
         targets = [host.replace(".", ""), host.split(".")[0]]
-    elif isinstance(intent, OpenApp | OpenFile | AddText):
+    elif isinstance(intent, OpenApp | OpenFile | AddText | ReadFile):
         targets = [intent.name, *intent.name.split()]
     elif isinstance(intent, OpenFolder):
         targets = [intent.root, *re.split(r"[\\/]", intent.subpath)]
