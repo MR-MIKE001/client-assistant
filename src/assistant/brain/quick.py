@@ -471,6 +471,11 @@ _HOW_ARE_YOU = re.compile(
     r"^(?:(?:hi|hello|hey) )?(?:how are you(?: doing| today)?|how is it going|how do you do"
     r"|are you (?:ok|okay|there|working|awake))$"
 )
+# "can you hear me", "are you listening": answered at once, even while the model loads
+_HEAR_ME = re.compile(
+    r"^(?:(?:hi|hello|hey) )?(?:can|do|did) you (?:hear|understand) me(?: now| ok| okay)?$"
+    r"|^are you (?:listening|hearing me)(?: to me)?$"
+)
 _THANKS = re.compile(r"^(?:thank you|thanks|thank you very much|thanks a lot|well done)$")
 
 
@@ -512,6 +517,8 @@ def small_talk(text: str, assistant_name: str = "") -> str | None:
         return "my_name"
     if _ASK_MY_NAME.match(lowered):
         return "your_name"
+    if _HEAR_ME.match(lowered):
+        return "hear_you_reply"
     if _HOW_ARE_YOU.match(lowered):
         return "how_are_you_reply"
     if _HELLO.match(lowered):

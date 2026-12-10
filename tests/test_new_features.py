@@ -16,7 +16,7 @@ from assistant.app import Assistant
 from assistant.app_catalog import AppCatalog, InstalledApp
 from assistant.audio.input import FRAME
 from assistant.audio.voice import VoiceLoop, name_heard
-from assistant.brain.quick import RuleIntentSource, name_change
+from assistant.brain.quick import RuleIntentSource, name_change, small_talk
 from assistant.brain.schemas import OpenApp, OpenFolder, OpenUrl
 from assistant.config import Allowlist, InstalledApps, load_allowlist
 from assistant.platform_adapter import valid_app_id
@@ -666,7 +666,8 @@ def test_sound_alikes_only_for_short_names() -> None:
     ("said", "start"),
     [("hello", "Hello, Ada. I am Assistant."), ("Good morning", "Hello, Ada."),
      ("How are you?", "I am working well"), ("are you there", "I am working well"),
-     ("Thank you.", "You are welcome, Ada."), ("what's your name", "My name is Assistant.")],
+     ("Thank you.", "You are welcome, Ada."), ("what's your name", "My name is Assistant."),
+     ("Can you hear me?", "Yes, Ada, I can hear you."), ("are you listening", "Yes, Ada")],
 )  # fmt: skip
 def test_small_talk(make_assistant: Any, said: str, start: str) -> None:
     assistant: Assistant = make_assistant()
@@ -689,3 +690,10 @@ def test_small_talk_with_the_name(make_assistant: Any, said: str, start: str) ->
     assistant: Assistant = make_assistant()
     assistant.set_names(assistant_name="bot")
     assert assistant.handle(said).startswith(start)
+
+
+def test_can_you_hear_me_with_a_misheard_name() -> None:
+    """The client's check, "Bot, can you hear me?" heard as "But, ...", is answered at once."""
+    assert small_talk("But, can you hear me?", "bot") == "hear_you_reply"
+    assert small_talk("can you hear me now", "bot") == "hear_you_reply"
+    assert small_talk("can you hear me open notepad", "bot") is None

@@ -97,6 +97,7 @@ your_name: "Your name is {client_name}. To change it, say: call me, and your nam
 hello_reply: "Hello, {client_name}. I am {assistant_name}. How can I help? You can ask me what I can do."
 how_are_you_reply: "I am working well, thank you, {client_name}. How can I help?"
 thanks_reply: "You are welcome, {client_name}."
+hear_you_reply: "Yes, {client_name}, I can hear you. What would you like me to do?"
 consequence_default: "This is marked as a sensitive action."
 consequence_create_folder: "Nothing that is already there will be changed."
 consequence_create_file: "Nothing that is already there will be changed."
