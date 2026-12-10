@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 START_TIMEOUT_S = 6.0  # how long to wait for speech to begin after the hotkey or wake phrase
 CUE_S = 0.3  # the tone lasts 0.12 s; the rest lets its echo die away before listening
 NAME_MAX_S = 8.0  # longest utterance checked for the assistant's name ("Jarvis, open Chrome")
-INTERRUPT_MAX_S = 3.0  # "stop" is short; longer sound while talking is its own voice
+INTERRUPT_MAX_S = 6.0  # D63: room for "bot, open my documents" over its own voice
 NOISE_CAP = 500.0  # the learned room level never rises so high that a voice cannot pass it
 # Said in a follow-up to end the conversation without a reply.
 FOLLOW_UP_DONE = {
@@ -284,8 +284,9 @@ class VoiceLoop:
         if audio is None or self._request is not None:
             return
         spoken = f"{spoken} {assistant.speaking_text}"
-        text, _ = self.stt.transcribe(audio)
-        if not interruption(text, assistant.profile.assistant_name, spoken):
+        text, confidence = self.stt.transcribe(audio)
+        wanted = interruption(text, assistant.profile.assistant_name, spoken)
+        if wanted is None:
             return
         log.info("stop heard while speaking")
         assistant.interrupt("voice")
@@ -296,6 +297,16 @@ class VoiceLoop:
         while assistant.is_speaking and time.monotonic() < deadline:
             time.sleep(0.02)
         self.mic.clear()
+        if len(wanted.split()) >= 2:  # D63: "bot, open my documents" said over its voice
+            while assistant.state is State.SPEAKING and time.monotonic() < deadline + 1.0:
+                time.sleep(0.01)
+            try:
+                assistant.machine.to(State.LISTENING)
+                assistant.machine.to(State.THINKING)
+            except (Stopped, InvalidTransition):
+                return
+            self._submit(wanted, "wake", confidence)
+            return
         self._listen("wake")
 
     def _cue_and_clear(self) -> None:

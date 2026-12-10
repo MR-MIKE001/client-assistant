@@ -27,6 +27,8 @@ from assistant.brain.schemas import (
     CreateFile,
     CreateFolder,
     Intent,
+    OpenApp,
+    OpenFile,
     Simple,
     TypeText,
     WriteText,
@@ -453,7 +455,18 @@ class Assistant:
             # A template such as "Today's date is [insert current date]" is never said aloud.
             log.info("model answer had a placeholder: %s", intent.text)
             return UNKNOWN
+        if isinstance(intent, Simple) and intent.action == "status" and not quick.asks_status(text):
+            log.info("model gave status for: %s", text)  # D64
+            return Answer(action="answer", text=self.messages.get("not_answered"))
         return intent
+
+    def _without_name(self, text: str) -> str:
+        """D64: "Bot, read the playbook" (often heard as "But, ...") is the request without the
+        name. The name alone is kept: it is answered as a greeting."""
+        from assistant.audio.voice import name_heard
+
+        heard, rest = name_heard(text, self.profile.assistant_name)
+        return rest if heard and len(rest.split()) >= 2 else text
 
     def _notes(self, text: str, intent: Intent) -> list[str]:
         """Sentences added after a successful action, about what was not done as asked."""
@@ -471,6 +484,7 @@ class Assistant:
     def _handle(self, text: str, source: str, confidence: float | None, epoch: int) -> str:
         self.machine.to(State.THINKING, epoch)
         self._show("you", text)
+        text = self._without_name(text)
         renamed = quick.name_change(text)
         if renamed is not None:
             return self._rename(text, source, renamed[0], renamed[1], epoch)
@@ -502,6 +516,20 @@ class Assistant:
                 log.info("model named a target the request did not: %s", intent.model_dump())
                 intent = UNKNOWN
         decision = self.policy.evaluate(intent if guess is None else UNKNOWN)
+        if (
+            guess is None
+            and isinstance(intent, OpenApp)
+            and decision.message_key == "deny_app"
+            and self.policy.allowlist.files.enabled
+        ):
+            # D65: "open the Zara playbook" is a document, not an app. The rules (used while the
+            # model loads) take any "open X" as an app; the policy checks the document as usual.
+            wanted = OpenFile(action="open_file", name=intent.name)
+            document = self.policy.evaluate(wanted)
+            if not document.denied:
+                intent, decision = document.intent, document
+            else:  # D66: "the Zara AI Internet" for "Interview": asked about, never just opened
+                guess = self.policy.suggest(wanted)
         if guess is None and decision.denied and decision.message_key in Policy.SUGGEST_FOR:
             guess = self.policy.suggest(intent)
         confirmation: str | None = None

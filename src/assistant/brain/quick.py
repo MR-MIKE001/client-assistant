@@ -9,6 +9,7 @@ model file is missing.
 
 from __future__ import annotations
 
+import difflib
 import re
 from typing import TYPE_CHECKING, Protocol
 
@@ -316,10 +317,37 @@ _READ_PAGE = re.compile(
     + r"(?: to me| for me| out loud| aloud| out)?$",
     re.I,
 )
+# "read it", "read out the document", "read the PDF", or a cut-off "read out the": the page or
+# document opened last (D62, D64).
 _READ_IT = re.compile(
-    _POLITE + r"read (?:it|this|that)(?: out)?(?: to me| for me| out loud| aloud)?(?: please)?$",
+    _POLITE + r"read(?: it| this| that)?(?: out)?(?: (?:it|this|that|the|my))?"
+    r"(?: (?:document|file|pdf|doc|one))?(?: out)?"
+    r"(?: (?:to me|for me|out loud|aloud|loud|please|now|again))*$",
     re.I,
 )
+# D64: a capability question. The model sometimes gives "status" for any question it cannot
+# answer ("why can't you connect?"); the long list is only given when it was asked for.
+_ASKS_STATUS = re.compile(
+    r"\b(help|what (?:can|do|else can) you|what are you able|can you do|are you able|"
+    r"what do i say|what should i say|how do i use|how to use|features?|commands?|options|"
+    r"status|are you (?:on|there|working|ready))\b",
+    re.I,
+)
+
+
+def asks_status(text: str) -> bool:
+    return bool(_ASKS_STATUS.search(text))
+
+
+def read_name(name: str) -> str:
+    """ "playbook for me, read it out" -> "playbook": only the document's name."""
+    name = re.split(r"[,;]", name, maxsplit=1)[0].strip()
+    tail = r"\s+(?:for me|to me|out loud|aloud|out|please|now|again)$"
+    while re.search(tail, name, re.I):
+        name = re.sub(tail, "", name, flags=re.I).strip()
+    return name
+
+
 _DESCRIBE_PAGE = re.compile(
     _POLITE + r"(?:(?:describe|summari[sz]e|explain)(?: (?:the|this|that|it))?(?: " + _PAGE + r")?"
     r"|tell me (?:about|what is on) (?:the|this|that|it)(?: " + _PAGE + r")?"
@@ -503,7 +531,7 @@ class RuleIntentSource:
             return page
         reading = _READ.match(text)
         if reading and files.enabled and normalise(text) not in _READ_MORE:
-            return ReadFile(action="read_file", name=reading.group(1).strip())
+            return ReadFile(action="read_file", name=read_name(reading.group(1)))
         document = (
             _BY_ORDER.match(text)
             or _EDIT.match(text)
@@ -636,30 +664,64 @@ _QUIET = frozenset({
 })  # fmt: skip
 
 
-def interruption(text: str, assistant_name: str, speaking: str) -> bool:
-    """Whether ``text``, heard while the assistant says ``speaking``, asks it to stop.
+# D63: these words stop it even inside other words the microphone heard (usually its own voice).
+_STOP_WORDS = ("stop", "be quiet", "shut up", "quiet")
 
-    Only a short stop phrase, with or without the name, or the name alone counts. What the
-    microphone hears of the assistant's own voice is ignored: words it is saying right now, such
-    as "say read more to go on, or stop", never stop it.
+
+def _plain_words(text: str) -> list[str]:
+    return re.sub(r"[^a-z' ]", " ", text.casefold()).split()
+
+
+def _is_name(word: str, name: str) -> bool:
+    if not name or not word:
+        return False
+    if word == name or (len(name) <= 5 and sounds_like(word, name)):
+        return True
+    return len(name) > 5 and difflib.SequenceMatcher(None, word, name).ratio() >= 0.75
+
+
+def interruption(text: str, assistant_name: str, speaking: str) -> str | None:
+    """What ``text``, heard while the assistant says ``speaking``, asks for.
+
+    None: nothing for the assistant (usually its own voice from the speakers). "": stop talking
+    and listen. Any other text: stop talking and do this request.
+
+    The name anywhere in what was heard stops it (D63): the microphone hears the assistant's own
+    voice too, so "bot, stop" may arrive as "...sunny and warm bot stop". Words after the name
+    are the request. Without the name, a stop phrase counts. Words the assistant is saying right
+    now are never taken as the person's: "say read more to go on, or stop" does not stop it, and
+    it saying its own name does not either.
     """
-    words = re.sub(r"[^a-z' ]", " ", text.casefold()).split()
-    if not words or len(words) > 4:
-        return False
-    said = " ".join(re.sub(r"[^a-z' ]", " ", speaking.casefold()).split())
-    name = re.sub(r"[^a-z' ]", "", assistant_name.casefold())
-    rest = [
-        w for w in words if not (name and (w == name or (len(name) <= 5 and sounds_like(w, name))))
-    ]
-    had_name = len(rest) < len(words)
-    phrase = " ".join(rest)
-    if not phrase:  # the name alone, unless it is the assistant saying its own name
-        return had_name and not re.search(rf"\b{re.escape(name)}\b", said)
-    if phrase not in _QUIET:
-        return False
-    # Echo: the same words are in what is being said ("..., or stop."). Then only "bot, stop"
-    # (with the name) counts, which the assistant never says itself.
-    return had_name or not re.search(rf"\b{re.escape(phrase)}\b", said)
+    tokens = text.split()
+    words = [re.sub(r"[^a-z']", "", token.casefold()) for token in tokens]
+    if not any(words):
+        return None
+    said_words = set(_plain_words(speaking))
+    said = " ".join(_plain_words(speaking))
+    name_words = _plain_words(assistant_name)
+    name = "".join(name_words)
+    width = max(1, len(name_words))
+    for start in range(len(words)):
+        heard = "".join(words[start : start + width])
+        if not _is_name(heard, name) or heard in said_words or (width > 1 and name in said):
+            continue
+        rest = " ".join(tokens[start + width :]).strip(" ,.!?;:")
+        rest_words = _plain_words(rest)
+        phrase = " ".join(rest_words)
+        if not rest_words or phrase in _QUIET or rest_words[0] in ("stop", "wait", "quiet"):
+            return ""
+        echoed = sum(word in said_words for word in rest_words)
+        if echoed >= max(2, len(rest_words) * 0.7):
+            return ""  # the rest is the assistant's own voice: stop and listen
+        return rest
+    phrase = " ".join(w for w in words if w)
+    if len(words) <= 4 and phrase in _QUIET and not re.search(rf"\b{re.escape(phrase)}\b", said):
+        return ""
+    for stop in _STOP_WORDS:
+        pattern = rf"\b{re.escape(stop)}\b"
+        if re.search(pattern, phrase) and not re.search(pattern, said):
+            return ""
+    return None
 
 
 def small_talk(text: str, assistant_name: str = "") -> str | None:
