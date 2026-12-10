@@ -322,11 +322,13 @@ _READ_PAGE = re.compile(
     + r"(?: (?:to me|for me|out loud|aloud|out|please|now))*$",
     re.I,
 )
+# D68: how speech recognition writes "PDF": "bitf", "BDF", "P.D.F."
+SPOKEN_PDF = r"p\.? ?d\.? ?f\.?|pdfs|bdf|bitf|btf|pdef|pidf|bdef|pdf's"
 # "read it", "read out the document", "read the PDF", or a cut-off "read out the": the page or
 # document opened last (D62, D64).
 _READ_IT = re.compile(
     _POLITE + r"read(?: it| this| that)?(?: out)?(?: (?:it|this|that|the|my))?"
-    r"(?: (?:document|file|pdf|doc|one))?(?: out)?"
+    r"(?: (?:document|file|doc|one|" + SPOKEN_PDF + r"))?(?: out)?"
     r"(?: (?:to me|for me|out loud|aloud|loud|please|now|again))*$",
     re.I,
 )
@@ -389,6 +391,13 @@ def asks_status(text: str) -> bool:
 
 def read_name(name: str) -> str:
     """ "playbook for me, read it out" -> "playbook": only the document's name."""
+    # D68: "the PDF, Zara AI Interview Playbook": the kind first, then the name.
+    name = re.sub(
+        r"^(?:the |my |this )?(?:document|file|doc|" + SPOKEN_PDF + r")\s*[,;:]\s*(?=\S)",
+        "",
+        name.strip(),
+        flags=re.I,
+    )
     name = re.split(r"[,;]", name, maxsplit=1)[0].strip()
     tail = r"\s+(?:for me|to me|out loud|aloud|out|please|now|again)$"
     while re.search(tail, name, re.I):

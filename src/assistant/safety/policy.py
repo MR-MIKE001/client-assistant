@@ -415,7 +415,8 @@ class Policy:
         if not self._allowlist.files.enabled:
             raise _Deny(3, "deny_file")
         current = self.current
-        if _file_words(intent.name) in _POINTING:  # D66: "read it" is never a file called "it"
+        # D66: "read it" is never a file called "it"; D68: nor "the PDF" (or a misheard "bitf").
+        if _file_words(intent.name) in _POINTING or not _file_words(intent.name):
             if isinstance(current, Path):
                 found, _name = self._current_document(current)
                 return found, found.name
@@ -621,11 +622,13 @@ def _subfolders(root: Path, depth: int, limit: int) -> list[str]:
 def _file_words(name: str) -> str:
     """ "my Shopping_List file" -> "shopping list"."""
     words = re.sub(r"[^a-z0-9]+", " ", name.casefold()).split()
-    while words and words[0] in {"my", "the", "a", "file", "document", "called", "named"}:
+    while words and words[0] in {"my", "the", "a", "file", "document", "called", "named"} | {
+        *_HEARD_PDF
+    }:
         words.pop(0)
     # D65: "the Playbook.pdf for me" -> "playbook": a spoken file type and "for me" are not
     # part of the name.
-    ending = {"file", "document", "doc", "please", "now", "pdf", "docx", "txt", "rtf", "odt"}
+    ending = {"file", "document", "doc", "please", "now", "docx", "txt", "rtf", "odt", *_HEARD_PDF}
     while words:
         if words[-1] in ending:
             words.pop()
@@ -635,6 +638,9 @@ def _file_words(name: str) -> str:
             break
     return " ".join(words)
 
+
+# D68: "PDF" as speech recognition writes it; never part of a document's name.
+_HEARD_PDF = frozenset({"pdf", "pdfs", "bdf", "bitf", "btf", "pdef", "pidf", "bdef"})
 
 _FILLER = frozenset({"the", "a", "an", "of", "for", "to", "and", "in", "on", "with", "from"})
 _KINDS = frozenset({

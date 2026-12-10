@@ -170,3 +170,48 @@ def test_a_misheard_document_name_is_asked_about(two_files: Assistant, platform:
     assert reply.startswith("Done. I have opened The Zara AI Interview Playbook.pdf.")
     spoken = " ".join(two_files.speaker.spoken)  # type: ignore[attr-defined]
     assert "did you mean" in spoken.casefold()
+
+
+# ---- D68: "read the bitf for me", "read the PDF, ZARA AI Interview Playbook" -------------------
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "read the bitf for me.",
+        "read the PDF for me",
+        "Read the BDF.",
+        "bot, read the PDF, ZARA AI Interview Playbook.",
+        "read the PDF, the playbook",
+    ],
+)
+def test_read_the_pdf_after_opening_it(bot: Assistant, said: str) -> None:
+    bot.handle("Open the PDF, the AI Zara Interview.")
+    assert bot.handle(said).startswith("Reading The Zara AI Interview Playbook.pdf.")
+
+
+def test_read_the_pdf_by_name_without_opening_it(bot: Assistant) -> None:
+    reply = bot.handle("read the PDF, ZARA AI Interview Playbook.")
+    assert reply.startswith("Reading The Zara AI Interview Playbook.pdf.")
+
+
+@pytest.mark.parametrize("name", ["PDF", "bitf", "the pdf"])
+def test_the_model_reading_a_file_called_pdf(bot: Assistant, name: str) -> None:
+    from assistant.brain.schemas import ReadFile
+    from assistant.safety.policy import Outcome
+
+    bot.handle("Open the PDF, the AI Zara Interview.")
+    decision = bot.policy.evaluate(ReadFile(action="read_file", name=name))
+    assert decision.outcome is Outcome.ALLOW
+    assert decision.display_name == "The Zara AI Interview Playbook.pdf"
+
+
+@pytest.mark.parametrize(
+    ("name", "clean"),
+    [
+        ("PDF, ZARA AI Interview Playbook", "ZARA AI Interview Playbook"),
+        ("the document, shopping list", "shopping list"),
+    ],
+)
+def test_the_kind_before_the_name_is_dropped(name: str, clean: str) -> None:
+    assert read_name(name) == clean
