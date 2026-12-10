@@ -34,7 +34,7 @@ from assistant.brain.schemas import (
     OpenUrl,
     ReadFile,
 )
-from assistant.config import READABLE_TYPES, WRITABLE_TYPES, Allowlist
+from assistant.config import IMAGE_TYPES, READABLE_TYPES, WRITABLE_TYPES, Allowlist
 
 RATE_LIMIT = 10
 RATE_WINDOW_S = 60.0
@@ -293,6 +293,9 @@ class Policy:
         wanted = _file_words(name)
         if not wanted:
             raise _Deny(3, "deny_file")
+        by_order = _by_order(wanted, documents)
+        if by_order is not None:
+            return by_order, by_order.name
         exact = [
             d for d in documents if _file_words(d.stem) == wanted or d.name.casefold() == wanted
         ]
@@ -556,6 +559,46 @@ _KINDS = frozenset({
     "pdf", "text", "word", "excel", "powerpoint", "note", "notes",
     "picture", "photo", "image", "pic", "song", "music", "video", "track", "audio", "movie", "clip",
 })  # fmt: skip
+
+
+_AUDIO_TYPES = (".mp3", ".wav", ".m4a", ".wma", ".aac", ".flac", ".ogg", ".opus")
+_VIDEO_TYPES = (".mp4", ".m4v", ".avi", ".mkv", ".mov", ".wmv", ".webm", ".3gp")
+_ORDER_KINDS: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(
+        ("picture", "pictures", "photo", "photos", "image", "images", "pic", "pics"), IMAGE_TYPES
+    ),
+    **dict.fromkeys(("song", "songs", "music", "track", "audio"), _AUDIO_TYPES),
+    **dict.fromkeys(("video", "videos", "movie", "clip"), _VIDEO_TYPES),
+}
+# D57: "the first image in my system", "my latest video", "the last song on my computer"
+_ORDER = re.compile(
+    r"^(?:very |most )?(first|last|latest|newest|recent|new|oldest)(?: one)? "
+    rf"({'|'.join(_ORDER_KINDS)})(?: (.*))?$"
+)
+# Where the person says it is; these do not pick a file.
+_PLACE = frozenset({
+    "in", "on", "from", "my", "the", "this", "system", "computer", "laptop", "pc", "phone",
+    "folder", "folders", "gallery", "here", "there", "please", "of", "that", "i", "have",
+})  # fmt: skip
+
+
+def _by_order(wanted: str, documents: list[Path]) -> Path | None:
+    """The newest (or oldest) picture, song or video, when the person names none (D57).
+    "First" counts as newest, like the top of a phone's gallery. None when not asked that way."""
+    match = _ORDER.match(wanted)
+    if match is None:
+        return None
+    order, kind, rest = match.groups()
+    types = _ORDER_KINDS[kind]
+    named = {w for w in (rest or "").split() if w not in _PLACE}
+    found = [
+        d
+        for d in documents
+        if d.suffix.lower() in types and named <= set(_file_words(d.stem).split())
+    ]
+    if not found:
+        return None
+    return (min if order == "oldest" else max)(found, key=_modified)
 
 
 def _key_words(name: str) -> set[str]:

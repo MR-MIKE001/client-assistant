@@ -127,6 +127,15 @@ def test_speech_ends_after_silence() -> None:
     assert 1.0 <= len(captured) / 16000 <= 2.0
 
 
+def test_one_click_is_not_speech() -> None:
+    """D57: a click or the tone's echo (one 80 ms frame) does not start an utterance."""
+    click = np.concatenate(
+        [np.zeros(FRAME * 6, np.int16), tone(FRAME / 16000), np.zeros(32000, np.int16)]
+    )
+    frames = iter(frames_of(click))
+    assert EndOfSpeech(0.5, 2.0, 10).capture(lambda: next(frames), lambda: False) is None
+
+
 def test_long_speech_is_cut_at_the_maximum() -> None:
     frames = iter(frames_of(tone(30)))
     captured = EndOfSpeech(0.5, 2.0, 3).capture(lambda: next(frames), lambda: False)
@@ -444,5 +453,27 @@ def test_own_tone_does_not_end_listening(assistant: Assistant, platform: Any) ->
         mic.say(tone(0.5))
         wait_for(lambda: len(platform.calls) == 1, timeout=5)
         assert stt.calls == 1
+    finally:
+        loop.close()
+
+
+def test_late_echo_then_speech_is_still_heard(assistant: Assistant, platform: Any) -> None:
+    """D57: the tone reaches the microphone after the queue was cleared (slow speakers), so a
+    short sound is caught first. It has no words, so listening goes on and the request is heard
+    instead of "I did not hear anything"."""
+    assistant.start_worker()
+    mic = EchoMic()
+    stt = SpeechOnlyStt("open Documents")
+    late = lambda: threading.Timer(0.5, lambda: mic.say(tone(0.24))).start()  # noqa: E731
+    loop = VoiceLoop(assistant, mic, stt, cue=late)
+    loop.start()
+    try:
+        loop.push_to_talk()
+        wait_for(lambda: assistant.state is State.LISTENING)
+        time.sleep(2.4)  # the echo, its 1.2 s of silence, then the person speaks
+        mic.say(tone(0.6))
+        wait_for(lambda: len(platform.calls) == 1, timeout=6)
+        assert stt.calls == 2
+        assert not any("did not hear" in said for said in assistant.speaker.spoken)
     finally:
         loop.close()

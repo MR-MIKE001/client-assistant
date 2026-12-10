@@ -159,6 +159,35 @@ def test_show_photo(reader: Assistant, library: Path, platform: Any) -> None:
     assert platform.calls and platform.calls[0][1].endswith("Beach.jpg")
 
 
+def test_first_image_is_the_newest(reader: Assistant, home: Path, platform: Any) -> None:
+    """D57: "the first image" names no picture: the newest one opens, and its name is said."""
+    import os
+
+    pictures = home / "Desktop"
+    (pictures / "Old.jpg").write_bytes(b"\xff\xd8")
+    (pictures / "New.png").write_bytes(b"\x89PNG")
+    os.utime(pictures / "Old.jpg", (1_000_000, 1_000_000))
+    reply = reader.handle("Open the first image in my system.")
+    assert reply == "Done. I have opened the picture New.png."
+    assert reader.handle("open the oldest picture") == "Done. I have opened the picture Old.jpg."
+
+
+def test_latest_video_and_song(reader: Assistant, library: Path, home: Path) -> None:
+    (home / "Documents" / "Wedding.mp4").write_bytes(b"\x00")
+    assert reader.handle("play the latest video") == (
+        "Done. I am playing Wedding.mp4 in your media player."
+    )
+    assert reader.handle("play my last song") == (
+        "Done. I am playing Calm Down.mp3 in your media player."
+    )
+
+
+def test_latest_with_a_name(reader: Assistant, library: Path, home: Path) -> None:
+    (home / "Documents" / "Wedding.mp4").write_bytes(b"\x00")
+    (home / "Documents" / "Holiday.mp4").write_bytes(b"\x00")
+    assert "Wedding.mp4" in reader.handle("play the latest video of the wedding")
+
+
 # ---- rules, grounding, prompt ------------------------------------------------------------------
 
 
@@ -171,6 +200,10 @@ def test_rules(files_on: Allowlist) -> None:
     assert rules.parse("continue reading") == Simple(action="read_more")
     assert rules.parse("play the song calm down") == OpenFile(action="open_file", name="calm down")
     assert rules.parse("open the photo of mum") == OpenFile(action="open_file", name="mum")
+    assert rules.parse("Open the first image in my system.") == OpenFile(
+        action="open_file", name="first image in my system"
+    )
+    assert rules.parse("play my latest video") == OpenFile(action="open_file", name="latest video")
 
 
 def test_read_name_must_be_said() -> None:

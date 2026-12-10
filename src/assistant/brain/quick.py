@@ -240,6 +240,14 @@ _KIND_FIRST = re.compile(
     r"(?: of| called| named)? (.+)$",
     re.I,
 )
+# D57: "open the first image in my system", "play my latest video": the policy picks the file
+_BY_ORDER = re.compile(
+    r"^(?:please )?(?:can you )?(?:open|show|play)(?: up)?(?: me)? (?:the |my )?"
+    r"((?:very |most )?(?:first|last|latest|newest|recent|new|oldest)(?: one)? "
+    r"(?:pictures?|photos?|images?|pics?|songs?|music|track|audio|videos?|movie|clip)\b.*?)"
+    r"(?: for me)?$",
+    re.I,
+)
 # D56: "play my song Calm Down", "play the video of the wedding"
 _PLAY = re.compile(
     rf"^(?:please )?(?:can you )?play(?: me)? (?:the |my |a )?(?:{_KIND_WORDS} )?"
@@ -364,7 +372,8 @@ class RuleIntentSource:
         if reading and files.enabled and normalise(text) not in _READ_MORE:
             return ReadFile(action="read_file", name=reading.group(1).strip())
         document = (
-            _EDIT.match(text)
+            _BY_ORDER.match(text)
+            or _EDIT.match(text)
             or _DOCUMENT.match(text)
             or _KIND_FIRST.match(text)
             or _PLAY.match(text)

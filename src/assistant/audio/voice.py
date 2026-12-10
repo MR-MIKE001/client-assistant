@@ -22,6 +22,7 @@ log = logging.getLogger(__name__)
 START_TIMEOUT_S = 6.0  # how long to wait for speech to begin after the hotkey or wake phrase
 CUE_S = 0.3  # the tone lasts 0.12 s; the rest lets its echo die away before listening
 NAME_MAX_S = 8.0  # longest utterance checked for the assistant's name ("Jarvis, open Chrome")
+NOISE_CAP = 500.0  # the learned room level never rises so high that a voice cannot pass it
 # Said in a follow-up to end the conversation without a reply.
 FOLLOW_UP_DONE = {
     "no", "no thanks", "no thank you", "thats all", "that is all", "thank you", "thanks",
@@ -110,6 +111,7 @@ class VoiceLoop:
         # D45: with no wake model, listen for the assistant's name with the speech recogniser.
         self.name_wake = name_wake and wake is None
         self._follow_up = False  # D46: listen once more after a spoken request is answered
+        self._noise = 120.0  # D57: background level of the room, kept between captures
         self._cue = cue or (lambda: None)
         self._request: str | None = None
         self._cancel_capture = threading.Event()
@@ -230,6 +232,7 @@ class VoiceLoop:
         assistant = self.assistant
         speech = assistant.store.get().speech_input
         catcher = EndOfSpeech(min(speech.silence_timeout_s, 0.8), 1.0, NAME_MAX_S)
+        catcher.noise = self._noise  # the room's level, learned over many checks (D57)
         audio = catcher.capture(
             lambda: self.mic.read(0.1),
             lambda: (
@@ -239,6 +242,7 @@ class VoiceLoop:
                 or assistant.state is not State.IDLE
             ),
         )
+        self._noise = min(catcher.noise, NOISE_CAP)
         if audio is None or assistant.state is not State.IDLE or self._request is not None:
             return
         text, confidence = self.stt.transcribe(audio)
@@ -283,19 +287,27 @@ class VoiceLoop:
         self._cue_and_clear()
         follow_up = source == "follow_up"
         start = self.assistant.store.get().activation.follow_up_s if follow_up else START_TIMEOUT_S
-        audio = self._settings(start).capture(
-            lambda: self.mic.read(0.1),
-            lambda: (
-                self._closed.is_set()
-                or self._cancel_capture.is_set()
-                or machine.state is not State.LISTENING
-            ),
-        )
-        if machine.state is not State.LISTENING:
-            return
-        text, confidence = self.stt.transcribe(audio) if audio is not None else ("", 0.0)
-        if machine.state is not State.LISTENING:
-            return  # stopped or paused while transcribing
+        deadline = time.monotonic() + start
+        while True:
+            catcher = self._settings(max(deadline - time.monotonic(), 0.1))
+            catcher.noise = self._noise
+            audio = catcher.capture(
+                lambda: self.mic.read(0.1),
+                lambda: (
+                    self._closed.is_set()
+                    or self._cancel_capture.is_set()
+                    or machine.state is not State.LISTENING
+                ),
+            )
+            if machine.state is not State.LISTENING:
+                return
+            text, confidence = self.stt.transcribe(audio) if audio is not None else ("", 0.0)
+            if machine.state is not State.LISTENING:
+                return  # stopped or paused while transcribing
+            # A cough, a click or the tone's echo gives no words: keep waiting for the person
+            # until the time is up, rather than "I did not hear anything" as they start (D57).
+            if text or audio is None or time.monotonic() >= deadline - 0.5:
+                break
         if not text:
             machine.to(State.IDLE)
             # Silence after a follow-up tone just ends the conversation.
