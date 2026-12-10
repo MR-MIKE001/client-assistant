@@ -703,23 +703,62 @@ def test_can_you_hear_me_with_a_misheard_name() -> None:
 
 
 @pytest.mark.parametrize(
-    ("heard", "speaking", "stops"),
-    [("Stop.", "The weather today is sunny and warm.", True),
-     ("Jarvis, stop.", "The weather today is sunny and warm.", True),
-     ("Jarvis.", "The weather today is sunny and warm.", True),
-     ("be quiet", "Reading Letter.txt. Dear Sir,", True),
-     ("Stop talking please", "Hello there.", False),  # not a listed phrase
-     ("the weather today is sunny", "The weather today is sunny and warm.", False),
-     ("or stop.", "That was part 1 of 3. Say read more to go on, or stop.", False),
-     ("Stop.", "That was part 1 of 3. Say read more to go on, or stop.", False),  # its own echo
-     ("Jarvis stop", "That was part 1 of 3. Say read more to go on, or stop.", True),
-     ("Jarvis.", "Hello, I am Jarvis.", False),  # it said its own name
-     ("open the documents folder now please", "Hello.", False)],
+    ("heard", "speaking", "wanted"),
+    [("Stop.", "The weather today is sunny and warm.", ""),
+     ("Jarvis, stop.", "The weather today is sunny and warm.", ""),
+     ("Jarvis.", "The weather today is sunny and warm.", ""),
+     ("be quiet", "Reading Letter.txt. Dear Sir,", ""),
+     ("Stop talking please", "Hello there.", ""),
+     ("the weather today is sunny", "The weather today is sunny and warm.", None),
+     ("or stop.", "That was part 1 of 3. Say read more to go on, or stop.", None),
+     ("Stop.", "That was part 1 of 3. Say read more to go on, or stop.", None),  # its own echo
+     ("Jarvis stop", "That was part 1 of 3. Say read more to go on, or stop.", ""),
+     ("Jarvis.", "Hello, I am Jarvis.", None),  # it said its own name
+     ("open the documents folder now please", "Hello.", None),
+     # D63: the microphone hears its own voice too, so the person's words come mixed in
+     ("is sunny and warm Jarvis stop", "The weather today is sunny and warm.", ""),
+     ("sunny and warm. Jarvis, open my documents", "The weather today is sunny and warm.",
+      "open my documents"),
+     ("Jarvas, what time is it", "The weather today is sunny and warm.", "what time is it"),
+     ("today is sunny and warm stop", "The weather today is sunny and warm.", ""),
+     ("Jarvis today is sunny and warm", "The weather today is sunny and warm.", ""),
+     ("warm and sunny today the weather", "The weather today is sunny and warm.", None)],
 )  # fmt: skip
-def test_what_counts_as_stop(heard: str, speaking: str, stops: bool) -> None:
+def test_what_counts_as_stop(heard: str, speaking: str, wanted: str | None) -> None:
     from assistant.brain.quick import interruption
 
-    assert interruption(heard, "Jarvis", speaking) is stops
+    assert interruption(heard, "Jarvis", speaking) == wanted
+
+
+@pytest.mark.parametrize(
+    ("heard", "speaking", "wanted"),
+    [("But, stop.", "Here is the weather.", ""),
+     ("bought open notepad", "Here is the weather.", "open notepad"),
+     ("Bot.", "Here is the weather.", ""),
+     ("but", "I can open it, but not now.", None)],  # "but" is in its own words
+)  # fmt: skip
+def test_a_short_name_stops_it_too(heard: str, speaking: str, wanted: str | None) -> None:
+    from assistant.brain.quick import interruption
+
+    assert interruption(heard, "bot", speaking) == wanted
+
+
+def test_name_and_a_request_while_talking(named: Assistant, speaker: Any) -> None:
+    """D63: "Jarvis, open Documents" said over a long answer stops it and does the request."""
+    speaker.block_s = 20
+    mic, stt = Mic(), Stt("and on. Jarvis, open Documents")
+    loop = VoiceLoop(named, mic, stt, None, name_wake=True)
+    loop.start()
+    try:
+        wait_for(lambda: mic.is_open)
+        named.announce("Here is a very long answer that goes on and on.")
+        wait_for(lambda: named.is_speaking)
+        mic.say(1.5)
+        wait_for(lambda: speaker.cancelled.is_set(), timeout=5)
+        speaker.block_s = 0
+        wait_for(lambda: "Done. I have opened the Documents folder." in speaker.spoken)
+    finally:
+        loop.close()
 
 
 def test_stop_while_talking_then_listens(named: Assistant, platform: Any, speaker: Any) -> None:
