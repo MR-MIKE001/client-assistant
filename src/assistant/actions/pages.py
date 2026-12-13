@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from assistant.actions.registry import ActionContext
 from assistant.safety.policy import Decision, check_url
@@ -25,12 +26,19 @@ def _fetch(decision: Decision, context: ActionContext) -> tuple[PageInfo, str] |
 
     name = decision.display_name
     try:
-        _final, page, plain = context.platform.fetch_page(decision.target, check)
+        final, page, plain = context.platform.fetch_page(decision.target, check)
     except PageError as exc:
         key = "page_blocked" if exc.kind == "blocked" else "page_failed"
         return context.messages.get(key, name=name)
     context.check_stop()
-    return parse_page(page, plain), name
+    info = parse_page(page, plain)
+    host = (urlsplit(final).hostname or "").casefold()
+    signing_in = re.search(r"(^|\.)(accounts|login|signin|auth)\.", host) or re.search(
+        r"/(login|signin|sign-in|auth)\b", urlsplit(final).path, re.I
+    )
+    if signing_in or (info.passwords and len(info.text.split()) < 300):
+        return context.messages.get("page_sign_in", name=name)  # D67
+    return info, name
 
 
 def read_page(decision: Decision, context: ActionContext) -> str:

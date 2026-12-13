@@ -13,9 +13,8 @@ config/profile.yaml
 *.jsonl
 
 # Generated manuals and their generators: kept locally, not published
-/docs/Client-Assistant-User-Manual.pdf
-/docs/Client-Assistant-User-Manual.html
-/docs/Client-Assistant-Developer-Handbook.pdf
+/docs/*.pdf
+/docs/*.html
 /docs/manual-source/
 
 # Downloaded model files, wherever they end up

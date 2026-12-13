@@ -138,6 +138,8 @@ def grounded(intent: Intent, text: str) -> bool:
     if isinstance(intent, ReadPage) and not intent.url:
         return True  # the page or document opened last; the policy checks it again
     if isinstance(intent, OpenUrl | ReadPage):
+        if isinstance(intent, OpenUrl) and site_request(text) == intent:
+            return True  # D67: "google mail" for Gmail
         if intent.url.casefold() in text.casefold():
             return True  # said exactly; the policy decides whether it may open
         host = re.sub(r"^[a-z][a-z0-9+.\-]*://", "", intent.url.casefold())
@@ -312,16 +314,21 @@ _PAGE = r"(?:web ?page|web ?site|page|site|article)"
 _POLITE = r"^(?:please )?(?:can you |could you |will you |would you )?"
 _READ_PAGE = re.compile(
     _POLITE
-    + r"read(?: out| me| to me)?(?: (?:the|this|that|my))? "
+    + r"read(?: out| me| to me)?(?: me| to me| out)?"
+    # D67: "read out what is on the page", "read me everything on this site"
+    + r"(?: (?:what(?: is|'s| it says)|everything|all|the words|the text|all the words) on)?"
+    + r"(?: (?:the|this|that|my))? "
     + _PAGE
-    + r"(?: to me| for me| out loud| aloud| out)?$",
+    + r"(?: (?:to me|for me|out loud|aloud|out|please|now))*$",
     re.I,
 )
+# D68: how speech recognition writes "PDF": "bitf", "BDF", "P.D.F."
+SPOKEN_PDF = r"p\.? ?d\.? ?f\.?|pdfs|bdf|bitf|btf|pdef|pidf|bdef|pdf's"
 # "read it", "read out the document", "read the PDF", or a cut-off "read out the": the page or
 # document opened last (D62, D64).
 _READ_IT = re.compile(
     _POLITE + r"read(?: it| this| that)?(?: out)?(?: (?:it|this|that|the|my))?"
-    r"(?: (?:document|file|pdf|doc|one))?(?: out)?"
+    r"(?: (?:document|file|doc|one|" + SPOKEN_PDF + r"))?(?: out)?"
     r"(?: (?:to me|for me|out loud|aloud|loud|please|now|again))*$",
     re.I,
 )
@@ -335,12 +342,88 @@ _ASKS_STATUS = re.compile(
 )
 
 
+# D67: how speech recognition writes "Gmail" / "Google Mail". Opened at once: fixed here, never
+# guessed. Other bare names ("youtube") are still asked about first (D47).
+_GMAIL = frozenset({
+    "gmail", "googlemail", "gogomail", "geemail", "gemail", "gmails", "mygmail", "googlemails",
+})  # fmt: skip
+_OPEN_SITE = re.compile(
+    r"^(?:please |now |ok |okay )?(?:(?:can you |could you )?(?:open|go to|visit|load|bring up"
+    r"|take me to|show me)(?: up)?(?: the| my)?(?: (?:website|web site|site|page))? )?(.+?)"
+    r"(?: (?:website|web site|site|page|for me|please|now))*$",
+    re.I,
+)
+
+
+# D70: "openfacebook.com", two words run together. Only before these names, because openai.com
+# and opentable.com are real sites.
+_GLUED_OPEN = re.compile(
+    r"^open(?=(?:www\.)?(?:facebook|youtube|google|gmail|wikipedia|bbc|instagram|whatsapp|twitter"
+    r"|yahoo|amazon|netflix|linkedin|tiktok|punchng)\.)",
+    re.I,
+)
+
+
+def site_request(text: str) -> OpenUrl | None:
+    """ "Open google mail.com", "gogo.mail.com", "Mail.com": a site named in the last sentence,
+    with or without "open". Only fixed names and plain addresses; the policy checks it."""
+    sentences = [s for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s.strip()]
+    if not sentences:
+        return None
+    last = _GLUED_OPEN.sub("open ", sentences[-1].strip(" .!?"))
+    match = _OPEN_SITE.match(last)
+    if not match:
+        return None
+    thing = match.group(1).strip(" .")
+    key = re.sub(r"[^a-z0-9]", "", re.sub(r"\.(?:com|co\.uk|ng|org|net)\b", "", thing.casefold()))
+    key = key.removeprefix("www").removeprefix("the")
+    if key in _GMAIL:
+        return OpenUrl(action="open_url", url="https://mail.google.com")
+    if _is_file_name(thing):
+        return None  # "open report.pdf" is a document, not a site
+    if re.fullmatch(r"(?:www\.)?[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.[a-z]{2,}(?:/\S*)?", thing, re.I):
+        return OpenUrl(action="open_url", url=f"https://{thing.casefold()}")
+    return None
+
+
+def _is_file_name(thing: str) -> bool:
+    from assistant.config import _DOCUMENT_TYPES, NEVER_OPEN, WRITABLE_TYPES
+
+    suffix = "." + thing.rsplit(".", 1)[-1].casefold() if "." in thing else ""
+    # ".com" is also an old kind of program, but said aloud it is a website.
+    return suffix != ".com" and suffix in {*_DOCUMENT_TYPES, *NEVER_OPEN, *WRITABLE_TYPES}
+
+
+# D70: "page" as speech recognition writes it
+_HEARD_PAGE = frozenset({"beach", "peach", "paige", "pages"})
+
+
+def means_open_page(name: str, url: str) -> bool:
+    """ "Wikipedia page" while wikipedia.org is open, or "beach" for "page". Used only when no
+    document has that name."""
+    words = re.findall(r"[a-z0-9]+", name.casefold())
+    words = [w for w in words if w not in ("the", "this", "that", "my")]
+    if len(words) == 1 and words[0] in _HEARD_PAGE:
+        return True
+    said = " ".join(words)
+    site = re.sub(rf" {_PAGE}$", "", said)
+    host = re.sub(r"^[a-z]+://", "", url.casefold()).split("/")[0]
+    return site != said and site.replace(" ", "") in re.split(r"[.\-]", host)
+
+
 def asks_status(text: str) -> bool:
     return bool(_ASKS_STATUS.search(text))
 
 
 def read_name(name: str) -> str:
     """ "playbook for me, read it out" -> "playbook": only the document's name."""
+    # D68: "the PDF, Zara AI Interview Playbook": the kind first, then the name.
+    name = re.sub(
+        r"^(?:the |my |this )?(?:document|file|doc|" + SPOKEN_PDF + r")\s*[,;:]\s*(?=\S)",
+        "",
+        name.strip(),
+        flags=re.I,
+    )
     name = re.split(r"[,;]", name, maxsplit=1)[0].strip()
     tail = r"\s+(?:for me|to me|out loud|aloud|out|please|now|again)$"
     while re.search(tail, name, re.I):

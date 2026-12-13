@@ -130,6 +130,7 @@ class PageInfo:
     forms: int = 0
     fields: int = 0
     buttons: int = 0
+    passwords: int = 0  # D67: a password box means a sign-in page
 
     @property
     def summary(self) -> str:
@@ -249,8 +250,8 @@ class _Parser(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attr = {name: (value or "") for name, value in attrs}
-        if tag == "title" and not self.info.title:
-            self._in_title = True
+        if tag == "title":  # the page's own; a logo (svg) may have a title too
+            self._in_title = not self._title and not self._skip
             return
         if tag == "meta":
             key = (attr.get("name") or attr.get("property") or "").casefold()
@@ -286,6 +287,8 @@ class _Parser(HTMLParser):
             self.info.forms += 1
         elif tag in ("input", "textarea") and attr.get("type", "").casefold() not in _FIELD_TYPES:
             self.info.fields += 1
+            if attr.get("type", "").casefold() == "password":
+                self.info.passwords += 1
         elif tag == "button" or (tag == "input" and attr.get("type", "").casefold() == "submit"):
             self.info.buttons += 1
         if tag in _VOID:
