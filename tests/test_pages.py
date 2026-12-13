@@ -468,3 +468,13 @@ def test_a_document_called_beach_is_still_read(browser: Assistant, home: Path) -
     (home / "Documents" / "beach.txt").write_text("Sand and sea.", encoding="utf-8")
     browser.policy.current = "https://news.gov.ng"
     assert "Sand and sea." in browser.handle("read the beach")
+
+
+def test_logo_titles_are_not_part_of_the_page_title() -> None:
+    page = (
+        "<html><head><title>BBC News</title></head><body><svg><title>Logo</title></svg>"
+        "<p>" + "News to read here. " * 20 + "</p><svg><title>Logo</title></svg></body></html>"
+    )
+    info = parse_page(page)
+    assert info.title == "BBC News"
+    assert "Logo" not in info.text

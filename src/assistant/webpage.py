@@ -250,8 +250,8 @@ class _Parser(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attr = {name: (value or "") for name, value in attrs}
-        if tag == "title" and not self.info.title:
-            self._in_title = True
+        if tag == "title":  # the page's own; a logo (svg) may have a title too
+            self._in_title = not self._title and not self._skip
             return
         if tag == "meta":
             key = (attr.get("name") or attr.get("property") or "").casefold()
