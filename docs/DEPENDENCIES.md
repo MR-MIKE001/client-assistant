@@ -9,15 +9,15 @@ Items marked ⚠ need a decision or legal advice.
 ## Models and voices
 
 Downloaded by `scripts/fetch_models.py`. Each file is pinned to a commit and checked against its SHA-256 in
-`scripts/models.manifest.json`; a mismatch stops the download.
+`config/models.manifest.json`; a mismatch stops the download.
 
 | Item | Version | Licence | Source | Shipped? |
 |---|---|---|---|---|
-| Qwen2.5-1.5B-Instruct GGUF Q4_K_M | commit `91cad511` | Apache-2.0 | huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF | Downloaded on first run |
-| faster-whisper base (CTranslate2) | commit `ebe41f70` | MIT (OpenAI Whisper weights: MIT) | huggingface.co/Systran/faster-whisper-base | Downloaded on first run |
+| Qwen2.5-1.5B-Instruct GGUF Q4_K_M | commit `91cad511` | Apache-2.0 | huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF | In the full installer; otherwise downloaded on first run |
+| faster-whisper base (CTranslate2) | commit `ebe41f70` | MIT (OpenAI Whisper weights: MIT) | huggingface.co/Systran/faster-whisper-base | In the full installer; otherwise downloaded on first run |
 | faster-whisper small (optional, more accurate) | commit `536b0662` | MIT | huggingface.co/Systran/faster-whisper-small | Optional |
-| Piper voice en_GB-alba-medium | commit `7d191292` | Voice data CC BY 4.0 (University of Edinburgh); repository MIT | huggingface.co/rhasspy/piper-voices | Downloaded on first run |
-| llama.cpp CPU runtime `b12651` (DLLs only; network backend `ggml-rpc.dll` left out) | b12651 | MIT; `libomp.dll` Apache-2.0 WITH LLVM-exception | github.com/ggml-org/llama.cpp releases | Downloaded on first run |
+| Piper voice en_GB-alba-medium | commit `7d191292` | Voice data CC BY 4.0 (University of Edinburgh); repository MIT | huggingface.co/rhasspy/piper-voices | In the full installer; otherwise downloaded on first run |
+| llama.cpp CPU runtime `b12651` (DLLs only; network backend `ggml-rpc.dll` left out) | b12651 | MIT; `libomp.dll` Apache-2.0 WITH LLVM-exception | github.com/ggml-org/llama.cpp releases | In the full installer; otherwise downloaded on first run |
 | ⚠ openWakeWord `hey_jarvis_v0.1`, `melspectrogram`, `embedding_model` | v0.5.1 | **CC BY-NC-SA 4.0 (non-commercial)** per the openWakeWord README | github.com/dscripka/openWakeWord releases | **Never shipped.** Development testing only (group `wake-dev-noncommercial`). |
 
 The alba voice requires attribution under CC BY 4.0. The About text and installer must credit

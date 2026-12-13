@@ -1,5 +1,7 @@
 # Builds the app, the speech helper and the installer.   powershell -File packaging\build.ps1
-# Output: dist\ClientAssistant\ (the program) and packaging\output\ClientAssistant-Setup-<ver>.exe
+# Output: dist\ClientAssistant\ (the program) and two installers in packaging\output\ :
+#   ClientAssistant-Full-Setup-<ver>.exe  everything inside, nothing to download (about 1.5 GB)
+#   ClientAssistant-Setup-<ver>.exe       small; downloads its models on first start
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
@@ -14,6 +16,7 @@ if ($LASTEXITCODE -ne 0) { throw "icon generation failed" }
 
 Remove-Item -Recurse -Force dist, build -ErrorAction SilentlyContinue
 uv run pyinstaller --noconfirm --distpath dist --workpath build packaging\assistant.spec
+if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 uv run --project piper-helper --group build pyinstaller --noconfirm --distpath dist --workpath build\helper packaging\piper-helper.spec
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 
@@ -24,6 +27,7 @@ foreach ($f in "default.yaml", "allowlist.yaml", "profile.example.yaml", "messag
     Copy-Item "config\$f" "$app\config\$f"
 }
 Copy-Item docs\CONSENT.md, docs\DEPENDENCIES.md "$app\docs\"
+Copy-Item packaging\CREDITS.txt, packaging\GPL-3.0.txt "$app\licences\"
 # GPL-3.0 helper: ship its source alongside it (section 4 of the GPL).
 New-Item -ItemType Directory -Force "$app\piper-helper\source" | Out-Null
 Copy-Item piper-helper\piper_helper.py, piper-helper\pyproject.toml, piper-helper\uv.lock, piper-helper\README.md "$app\piper-helper\source\"
@@ -38,3 +42,9 @@ $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFile
 if (-not $iscc) { throw "Inno Setup 6 is not installed (winget install JRSoftware.InnoSetup)" }
 & $iscc packaging\installer.iss
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+
+# D71: the full installer. Every file is checked against the manifest first (missing ones are fetched).
+uv run python scripts\fetch_models.py
+if ($LASTEXITCODE -ne 0) { throw "model files are missing or damaged" }
+& $iscc /DFull packaging\installer.iss
+if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed (full installer)" }
