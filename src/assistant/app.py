@@ -29,6 +29,8 @@ from assistant.brain.schemas import (
     Intent,
     OpenApp,
     OpenFile,
+    ReadFile,
+    ReadPage,
     Simple,
     TypeText,
     WriteText,
@@ -75,8 +77,8 @@ _OPEN_ACTIONS = frozenset(
 _WRITE_MAX = 2000  # D61: characters of written text typed at most
 # Below this transcription confidence, an action is read back before it runs.
 LOW_CONFIDENCE = 0.6
-# Requests heard through the microphone (D69).
-VOICE_SOURCES = frozenset({"wake", "follow_up", "voice", "interrupt"})
+# Where a request heard through the microphone comes from: what started the listening.
+VOICE_SOURCES = frozenset({"hotkey", "wake", "window", "tray", "follow_up", "voice"})
 LATE_ANSWER_S = 30.0  # D60: "yes" this soon after a question timed out asks it again
 # "[insert current date]", "{name}" and the like: template text a model filled in literally.
 _PLACEHOLDER = re.compile(r"\[[^\]]*\]|\{[^}]*\}|<[^>]*>")
@@ -176,7 +178,8 @@ class Assistant:
         self.speaker: Speaker = speaker or SilentSpeaker()
         self.registry = registry or build_registry()
         self.machine = StateMachine()
-        self.name_wakes = False  # D69: the name brings it back after a spoken stop or pause
+        self.listens_for_name = False  # set by the voice loop
+        self._off_by_voice = False  # D69: a spoken stop or pause, not a key or button
         self.confirmer = Confirmer(store.get().confirm.timeout_s, self.machine.stop_event)
         self._now = now
         self._last_reply = ""
@@ -207,7 +210,20 @@ class Assistant:
         return self.machine.state
 
     def state_label(self) -> str:
-        return self.messages.get(f"state_{self.state.value.lower()}")
+        key = f"state_{self.state.value.lower()}"
+        if self.name_wakes:
+            return self.messages.get(f"{key}_by_voice", assistant_name=self.profile.assistant_name)
+        return self.messages.get(key)
+
+    @property
+    def name_wakes(self) -> bool:
+        """D69: stopped or paused by voice, so the name is still listened for."""
+        return (
+            self._off_by_voice
+            and self.state in (State.PAUSED, State.STOPPED)
+            and self.listens_for_name
+            and self.store.get().activation.wake_enabled
+        )
 
     def _hotkey_label(self) -> str:
         return self.store.get().activation.hotkey.replace("+", " ")
@@ -280,18 +296,21 @@ class Assistant:
 
     # ---- control: stop, pause, start ---------------------------------------------------------
 
-    def stop(self, source: str) -> None:
-        """The kill switch. Safe to call from any thread, in any state."""
-        was = self.state
+    def stop(self, source: str, spoken: bool = False) -> None:
+        """The kill switch. Safe to call from any thread, in any state.
+
+        D69: after a ``spoken`` stop the name still brings the assistant back. The stop key and
+        the buttons end all listening, also when it was already stopped by voice."""
+        was, listening = self.state, self.name_wakes
+        self._off_by_voice = spoken
         fresh = self.machine.stop()
-        # D69: stopped by voice, the name still brings it back; the hotkey, tray and window
-        # stop listening altogether (the kill switch).
-        self.name_wakes = source in VOICE_SOURCES
         self.confirmer.answer(False)
         self.speaker.cancel()
         self.intents.cancel()
         self._drain()
-        if fresh:
+        if listening and not spoken:
+            self.machine.refresh()
+        if fresh or (listening and not spoken):
             self.audit.write(event="stop", state=was.value, source=source, result="stopped")
             self._say_async(self._off_message("stopped"))
 
@@ -306,13 +325,13 @@ class Assistant:
         except queue.Empty:
             return
 
-    def pause(self, source: str) -> None:
+    def pause(self, source: str, spoken: bool = False) -> None:
         if self.state in (State.PAUSED, State.STOPPED):
             return
         self.speaker.cancel()
         self.confirmer.answer(False)
+        self._off_by_voice = spoken
         self.machine.force_pause()
-        self.name_wakes = source in VOICE_SOURCES  # D69
         self.audit.write(event="pause", state=State.PAUSED.value, source=source, result="paused")
         self._say_async(self._off_message("paused"))
 
@@ -337,7 +356,7 @@ class Assistant:
             key = "resumed"
         else:
             return
-        self.name_wakes = False
+        self._off_by_voice = False
         self.audit.write(event="resume", state=was.value, source=source, result=key)
         self._say_async(self.messages.get(key))
 
@@ -355,7 +374,7 @@ class Assistant:
         """Deal with anything that must not wait in the queue. True when dealt with."""
         if quick.is_stop(text):
             self._show("you", text)
-            self.stop(source)
+            self.stop(source, spoken=source in VOICE_SOURCES)
             return True
         if self.confirmer.pending:
             self._show("you", text)
@@ -484,10 +503,10 @@ class Assistant:
     def _without_name(self, text: str) -> str:
         """D64: "Bot, read the playbook" (often heard as "But, ...") is the request without the
         name. The name alone is kept: it is answered as a greeting."""
-        from assistant.audio.voice import name_heard
+        from assistant.audio.voice import is_request, name_heard
 
         heard, rest = name_heard(text, self.profile.assistant_name)
-        return rest if heard and len(rest.split()) >= 2 else text
+        return rest if heard and is_request(rest) else text
 
     def _notes(self, text: str, intent: Intent) -> list[str]:
         """Sentences added after a successful action, about what was not done as asked."""
@@ -521,10 +540,10 @@ class Assistant:
         self.machine.check_stop(epoch)
 
         if isinstance(intent, Simple) and intent.action == "stop":
-            self.stop(source)
+            self.stop(source, spoken=source in VOICE_SOURCES)
             return self._off_message("stopped")
         if isinstance(intent, Simple) and intent.action == "pause":
-            self.pause(source)
+            self.pause(source, spoken=source in VOICE_SOURCES)
             return self._off_message("paused")
 
         # D36/D43: an open action must name its target. A near miss ("calculater") is asked about;
@@ -551,6 +570,15 @@ class Assistant:
                 intent, decision = document.intent, document
             else:  # D66: "the Zara AI Internet" for "Interview": asked about, never just opened
                 guess = self.policy.suggest(wanted)
+        if (
+            isinstance(intent, ReadFile)
+            and decision.message_key == "file_missing"
+            and isinstance(self.policy.current, str)
+            and quick.means_open_page(intent.name, self.policy.current)
+        ):
+            # D70: "read the Wikipedia page", or "read the beach" for "the page"
+            intent = ReadPage(action="read_page")
+            decision = self.policy.evaluate(intent)
         if guess is None and decision.denied and decision.message_key in Policy.SUGGEST_FOR:
             guess = self.policy.suggest(intent)
         confirmation: str | None = None

@@ -85,6 +85,10 @@ class StateMachine:
             self._notify(State.STOPPED)
         return fresh
 
+    def refresh(self) -> None:
+        """Tell the listeners again: what the state means has changed, not the state."""
+        self._notify(self.state)
+
     def force_pause(self) -> None:
         """Pause from any state except STOPPED. Work in progress is abandoned."""
         with self._lock:

@@ -404,3 +404,67 @@ def test_a_sign_in_page_is_said_to_need_a_sign_in(browser: Assistant, pages: Any
     for site in ("mail.gov.ng", "bank.gov.ng"):
         reply = browser.handle(f"describe {site}")
         assert "asks you to sign in first" in reply and "screen reader" in reply
+
+
+# ---- D70: "openfacebook.com", "read the Wikipedia page", "read the beach" ----------------------
+
+
+@pytest.mark.parametrize(
+    ("said", "url"),
+    [
+        ("openfacebook.com", "https://facebook.com"),
+        ("Openyoutube.com.", "https://youtube.com"),
+        ("openai.com", "https://openai.com"),  # a real site, left as it is
+        ("open opentable.com", "https://opentable.com"),
+    ],
+)
+def test_open_run_together_with_the_site(said: str, url: str) -> None:
+    from assistant.brain.quick import site_request
+
+    found = site_request(said)
+    assert found is not None and found.url == url
+
+
+def test_the_name_before_one_run_together_word(
+    make_assistant: Any, allowlist: Allowlist, platform: Any
+) -> None:
+    sites = allowlist.websites.model_copy(update={"allow_any": True})
+    assistant: Assistant = make_assistant(
+        allowlist=allowlist.model_copy(update={"websites": sites})
+    )
+    assistant.set_names(assistant_name="bot")
+    assistant.handle("But openfacebook.com.")
+    assert ("open_url", "https://facebook.com") in platform.calls
+
+
+@pytest.mark.parametrize(
+    ("name", "means"),
+    [
+        ("Wikipedia page", True),
+        ("the wikipedia website", True),
+        ("beach", True),
+        ("Facebook page", False),  # another site
+        ("wikipedia", False),
+        ("page", False),
+        ("shopping list", False),
+        ("beach holiday", False),
+    ],
+)
+def test_names_that_mean_the_open_page(name: str, means: bool) -> None:
+    from assistant.brain.quick import means_open_page
+
+    assert means_open_page(name, "https://en.wikipedia.org/wiki/Lagos") is means
+
+
+def test_read_the_beach_reads_the_open_page(browser: Assistant) -> None:
+    browser.policy.current = "https://news.gov.ng"
+    expected = browser.handle("read the page")
+    assert "Lagos News Today" in expected
+    assert browser.handle("Read the beach.") == expected
+    assert browser.handle("Read the News page.") == expected
+
+
+def test_a_document_called_beach_is_still_read(browser: Assistant, home: Path) -> None:
+    (home / "Documents" / "beach.txt").write_text("Sand and sea.", encoding="utf-8")
+    browser.policy.current = "https://news.gov.ng"
+    assert "Sand and sea." in browser.handle("read the beach")

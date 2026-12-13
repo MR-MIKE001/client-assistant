@@ -159,6 +159,8 @@ state_acting: "Working"
 state_speaking: "Speaking"
 state_paused: "Paused, not listening"
 state_stopped: "Stopped, not listening"
+state_paused_by_voice: "Paused, listening only for {assistant_name}"
+state_stopped_by_voice: "Stopped, listening only for {assistant_name}"
 
 paused: "Paused. I am not listening. Press {hotkey} to resume."
 resumed: "I am ready again."

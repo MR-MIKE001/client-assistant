@@ -806,7 +806,9 @@ def test_other_speech_while_talking_is_ignored(named: Assistant, speaker: Any) -
 
 
 def test_spoken_stop_says_the_name_brings_it_back(named: Assistant) -> None:
+    named.listens_for_name = True
     reply = named.handle("stop", source="follow_up")
+    assert named.state_label() == "Stopped, listening only for Jarvis"
     assert named.state is State.STOPPED and named.name_wakes
     assert "Say Jarvis" in reply
 
@@ -876,5 +878,53 @@ def test_hotkey_stop_closes_the_microphone(named: Assistant) -> None:
         wait_for(lambda: mic.is_open)
         named.stop("hotkey")
         wait_for(lambda: not mic.is_open)
+    finally:
+        loop.close()
+
+
+def test_stop_said_after_the_talk_key_is_a_spoken_stop(named: Assistant) -> None:
+    named.listens_for_name = True
+    named.submit("Stop.", "hotkey", 0.9)  # the key started the listening
+    assert named.state is State.STOPPED and named.name_wakes
+
+
+def test_typed_stop_turns_listening_off(named: Assistant) -> None:
+    named.listens_for_name = True
+    named.submit("stop", "typed")
+    assert named.state is State.STOPPED and not named.name_wakes
+
+
+def test_stop_key_after_a_spoken_stop_ends_listening_and_says_so(
+    named: Assistant, speaker: Any
+) -> None:
+    named.listens_for_name = True
+    labels: list[str] = []
+    named.machine.subscribe(lambda _: labels.append(named.state_label()))
+    named.submit("Stop.", "follow_up")
+    wait_for(lambda: any("Say Jarvis" in s for s in speaker.spoken))
+    named.stop("hotkey")
+    assert not named.name_wakes
+    wait_for(lambda: any("I am not listening" in s for s in speaker.spoken))
+    assert labels == ["Stopped, listening only for Jarvis", "Stopped, not listening"]
+
+
+def test_the_name_is_not_promised_when_it_is_not_listened_for(named: Assistant) -> None:
+    named.listens_for_name = True
+    named.store.save("activation", "wake_enabled", False)
+    assert "Say Jarvis" not in named.handle("stop", source="follow_up")
+
+
+def test_name_and_stop_while_stopped_stays_stopped(named: Assistant) -> None:
+    mic, stt = Mic(), Stt("Jarvis, stop.")
+    loop = VoiceLoop(named, mic, stt, None, name_wake=True)
+    named.submit("Stop.", "follow_up")
+    loop.start()
+    try:
+        wait_for(lambda: mic.is_open and not named.is_speaking)
+        time.sleep(0.2)
+        mic.say(1.0)
+        wait_for(lambda: stt.calls == 1, timeout=5)
+        time.sleep(0.3)
+        assert named.state is State.STOPPED
     finally:
         loop.close()

@@ -13,9 +13,9 @@ from typing import Protocol
 import numpy as np
 import numpy.typing as npt
 
-from assistant.app import Assistant
+from assistant.app import VOICE_SOURCES, Assistant
 from assistant.audio.input import EndOfSpeech, Frame, MicrophoneError
-from assistant.brain.quick import RESUME, interruption, sounds_like
+from assistant.brain.quick import RESUME, interruption, is_stop, site_request, sounds_like
 from assistant.safety.confirm import normalise
 from assistant.state import InvalidTransition, State, Stopped
 
@@ -31,7 +31,6 @@ FOLLOW_UP_DONE = {
     "nothing", "nothing else", "bye", "goodbye", "ok thanks", "okay thanks", "im done", "done",
 }  # fmt: skip
 _BEFORE_NAME = {"hey", "hi", "high", "hello", "ok", "okay", "oh", "excuse", "me", "please", "yo"}
-VOICE_SOURCES = frozenset({"hotkey", "wake", "window", "tray", "follow_up", "voice"})
 
 
 def name_heard(text: str, name: str) -> tuple[bool, str]:
@@ -62,9 +61,19 @@ def name_heard(text: str, name: str) -> tuple[bool, str]:
         if len(target) <= 5 and len(plain) > start and sounds_like(plain[start], target):
             rest = " ".join(tokens[start + 1 :]).lstrip(" ,.!?;:")
             first = _normal(rest).split()[:1]
-            if not rest or (first and first[0] in _REQUEST_START):
+            if not rest or (first and first[0] in _REQUEST_START) or _is_site(rest):
                 return True, rest
     return False, ""
+
+
+def _is_site(rest: str) -> bool:
+    """D70: one word that is a site to open: "openfacebook.com", "bbc.co.uk"."""
+    return len(rest.split()) == 1 and site_request(rest) is not None
+
+
+def is_request(rest: str) -> bool:
+    """Whether what follows the name can be acted on at once, not only a stray word."""
+    return len(rest.split()) >= 2 or _is_site(rest)
 
 
 # Words a request or question to the assistant starts with (after its name).
@@ -112,6 +121,7 @@ class VoiceLoop:
         self.mic, self.stt, self.wake = mic, stt, wake
         # D45: with no wake model, listen for the assistant's name with the speech recogniser.
         self.name_wake = name_wake and wake is None
+        assistant.listens_for_name = self.name_wake
         self._follow_up = False  # D46: listen once more after a spoken request is answered
         self._heard_self = False  # D69: it spoke while stopped; its own words are dropped
         self._noise = 120.0  # D57: background level of the room, kept between captures
@@ -155,7 +165,7 @@ class VoiceLoop:
     def _sync_microphone(self) -> bool:
         """Open the microphone only while listening is allowed. True when it is open."""
         allowed = (
-            self.assistant.state not in (State.PAUSED, State.STOPPED) or self._wakes_off()
+            self.assistant.state not in (State.PAUSED, State.STOPPED) or self.assistant.name_wakes
         ) and (
             self._wake_enabled()
             or self._request is not None
@@ -175,15 +185,6 @@ class VoiceLoop:
         elif not allowed and self.mic.is_open:
             self.mic.close()
         return self.mic.is_open
-
-    def _wakes_off(self) -> bool:
-        """D69: stopped or paused by voice; only the name is listened for."""
-        assistant = self.assistant
-        return (
-            assistant.state in (State.PAUSED, State.STOPPED)
-            and assistant.name_wakes
-            and self._wake_enabled()
-        )
 
     def _run(self) -> None:
         while not self._closed.is_set():
@@ -276,7 +277,7 @@ class VoiceLoop:
         if not heard or assistant.state is not State.IDLE:
             return
         log.info("name heard")
-        if len(rest.split()) >= 2:  # "Jarvis, open Chrome": act on the rest at once
+        if is_request(rest):  # "Jarvis, open Chrome": act on the rest at once
             try:
                 assistant.machine.to(State.LISTENING)
                 assistant.machine.to(State.THINKING)
@@ -291,12 +292,6 @@ class VoiceLoop:
         """D69: after a spoken "stop" or "pause", the name (alone or with a request) starts the
         assistant again. Nothing else is acted on, and nothing heard is kept."""
         assistant = self.assistant
-        if self.wake is not None and not self.name_wake:
-            frame = self.mic.read(0.1)
-            if frame is not None and self._wakes_off() and self.wake.heard(frame):
-                assistant.resume("wake")
-                self._follow_up = True
-            return
         if assistant.is_speaking:  # "Stopped. Say bot..." must not wake it
             self.mic.read(0.1)
             self._heard_self = True
@@ -312,7 +307,7 @@ class VoiceLoop:
             lambda: (
                 self._closed.is_set()
                 or self._request is not None
-                or not self._wakes_off()
+                or not self.assistant.name_wakes
                 or assistant.is_speaking
             ),
         )
@@ -320,18 +315,20 @@ class VoiceLoop:
         if (
             audio is None
             or self._request is not None
-            or not self._wakes_off()
+            or not self.assistant.name_wakes
             or assistant.is_speaking
         ):
             return
         text, confidence = self.stt.transcribe(audio)
         heard, rest = name_heard(text, assistant.profile.assistant_name)
-        if not heard or not self._wakes_off() or assistant.is_speaking:
+        if not heard or not self.assistant.name_wakes or assistant.is_speaking:
             return
+        rest = rest.strip(" .,!?")
+        if is_stop(rest):
+            return  # "bot, stop" said again: it stays stopped
         log.info("name heard while stopped")
         assistant.resume("wake")
-        rest = rest.strip(" .,!?")
-        if len(rest.split()) >= 2 and normalise(rest) not in RESUME:
+        if is_request(rest) and normalise(rest) not in RESUME:
             # "Bot, read the playbook": back on, and the request is done
             deadline = time.monotonic() + 5.0
             while assistant.is_speaking and time.monotonic() < deadline:
@@ -367,7 +364,7 @@ class VoiceLoop:
         while assistant.is_speaking and time.monotonic() < deadline:
             time.sleep(0.02)
         self.mic.clear()
-        if len(wanted.split()) >= 2:  # D63: "bot, open my documents" said over its voice
+        if is_request(wanted):  # D63: "bot, open my documents" said over its voice
             while assistant.state is State.SPEAKING and time.monotonic() < deadline + 1.0:
                 time.sleep(0.01)
             try:

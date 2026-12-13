@@ -622,9 +622,8 @@ def _subfolders(root: Path, depth: int, limit: int) -> list[str]:
 def _file_words(name: str) -> str:
     """ "my Shopping_List file" -> "shopping list"."""
     words = re.sub(r"[^a-z0-9]+", " ", name.casefold()).split()
-    while words and words[0] in {"my", "the", "a", "file", "document", "called", "named"} | {
-        *_HEARD_PDF
-    }:
+    start = {"my", "the", "a", "file", "document", "called", "named", *_HEARD_PDF}
+    while words and words[0] in start:
         words.pop(0)
     # D65: "the Playbook.pdf for me" -> "playbook": a spoken file type and "for me" are not
     # part of the name.
