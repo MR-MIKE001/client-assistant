@@ -1,0 +1,10 @@
+Client Assistant includes or uses these works. Full list: docs\DEPENDENCIES.md
+
+Voice: Alba, University of Edinburgh, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/),
+  https://datashare.ed.ac.uk/handle/10283/3270. Trained into a Piper voice by the Piper project.
+Language model: Qwen2.5-1.5B-Instruct, Alibaba Cloud, Apache License 2.0
+  (https://www.apache.org/licenses/LICENSE-2.0)
+Speech recognition: Whisper base, OpenAI, MIT; converted by Systran (faster-whisper), MIT
+Language model runtime: llama.cpp, the ggml authors, MIT
+Speech helper (piper-helper, a separate program): piper-tts and espeak-ng, GPL-3.0-or-later.
+  Its source is in piper-helper\source. Licence text: GPL-3.0.txt, next to this file.

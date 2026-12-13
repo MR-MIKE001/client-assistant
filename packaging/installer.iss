@@ -20,7 +20,13 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=admin
 LicenseFile=..\docs\CONSENT.md
 OutputDir=output
+; D71: "Full" has the voice and language files inside, so nothing is downloaded after installing
+; and the assistant can speak from its first start.
+#ifdef Full
+OutputBaseFilename=ClientAssistant-Full-Setup-{#AppVersion}
+#else
 OutputBaseFilename=ClientAssistant-Setup-{#AppVersion}
+#endif
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
@@ -44,6 +50,7 @@ LicenseAccepted=I &accept. I own this computer or have the owner's permission.
 LicenseNotAccepted=I do &not accept
 
 [Tasks]
+Name: "desktopicon"; Description: "Put a Client Assistant icon on the desktop"
 Name: "startlogin"; Description: "Start Client Assistant when I sign in"; Flags: unchecked
 
 [Dirs]
@@ -52,11 +59,23 @@ Name: "{commonappdata}\ClientAssistant\models"; Permissions: users-modify
 
 [Files]
 Source: "..\dist\ClientAssistant\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+#ifdef Full
+; The required groups of config\models.manifest.json only. Never models\wake (non-commercial).
+; Already compressed, so stored as they are. Kept on uninstall unless the person says yes below.
+#define ModelFlags "ignoreversion nocompression uninsneveruninstall"
+#define ModelDir "{commonappdata}\ClientAssistant\models"
+Source: "..\models\qwen2.5-1.5b-instruct-q4_k_m.gguf"; DestDir: "{#ModelDir}"; Flags: {#ModelFlags}
+Source: "..\models\faster-whisper-base\*"; DestDir: "{#ModelDir}\faster-whisper-base"; Flags: {#ModelFlags}
+Source: "..\models\piper\*"; DestDir: "{#ModelDir}\piper"; Flags: {#ModelFlags}
+Source: "..\models\llama-runtime\*"; DestDir: "{#ModelDir}\llama-runtime"; Flags: {#ModelFlags}
+Source: "..\models\downloads\*"; DestDir: "{#ModelDir}\downloads"; Flags: {#ModelFlags}
+#endif
 ; A "models" folder next to the setup program is copied, so no download is needed (offline install).
 Source: "{src}\models\*"; DestDir: "{commonappdata}\ClientAssistant\models"; Flags: external recursesubdirs createallsubdirs skipifsourcedoesntexist
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Start {#AppName} now"; Flags: postinstall nowait skipifsilent runasoriginaluser

@@ -44,9 +44,15 @@ Tests never use the network. The manual screen reader checklist is in
     winget install JRSoftware.InnoSetup
     powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 
-Output: `packaging\output\ClientAssistant-Setup-0.1.0.exe`. Models are not bundled: the app
-downloads and verifies them on first start into `%PROGRAMDATA%\ClientAssistant\models`. For an
-offline install, put a `models` folder (the output of `fetch_models.py`) next to the setup program.
+Output, in `packaging\output`:
+
+- `ClientAssistant-Full-Setup-0.1.0.exe` (about 1.5 GB): everything inside, nothing to download. Give
+  this one to users: it can speak from its first start.
+- `ClientAssistant-Setup-0.1.0.exe` (about 140 MB): the app downloads and verifies its models on
+  first start, into `%PROGRAMDATA%\ClientAssistant\models`, and is silent until then.
+
+Both put an icon on the desktop. They are too large for the repository; attach them to a GitHub
+release.
 
 ### Signing
 
